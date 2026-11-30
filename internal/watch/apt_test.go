@@ -121,6 +121,23 @@ func rowOf(e *env, p string, do func()) store.Change {
 	return e.newest(p)
 }
 
+// waitForAptEvents creates a directory on the same inotify instance as the
+// changed path. Once its watch exists, the reader has handled all preceding
+// events. The worker can still be waiting for the quiet period to end.
+func waitForAptEvents(e *env) {
+	e.t.Helper()
+	dir, err := os.MkdirTemp(e.root, "event-barrier-")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.waitFor("watch on the event barrier", func() bool {
+		e.w.mu.Lock()
+		defer e.w.mu.Unlock()
+		_, watched := e.w.dirs[dir]
+		return watched
+	})
+}
+
 // dpkg's last change of a run comes ms before Post-Invoke's sc apt end,
 // and scd records it after the quiet time: it is the run's all the same.
 func TestAptChangeJustBeforeEnd(t *testing.T) {
@@ -129,11 +146,32 @@ func TestAptChangeJustBeforeEnd(t *testing.T) {
 	c := rowOf(e, p, func() {
 		os.WriteFile(mark, ourMark(t, time.Now()), 0o644)
 		put(t, p, "dpkg\n", 0o644)
-		time.Sleep(20 * time.Millisecond)
+		waitForAptEvents(e)
 		os.Remove(mark)
 	})
 	if c.Origin != store.OriginApt {
 		t.Errorf("a change made in the run: origin %q, intent %q", c.Origin, c.Intent)
+	}
+}
+
+// When the reader first handles a queued event after the mark is gone,
+// the saved file has no observed apt run to attribute it to.
+func TestAptEventHandledAfterEnd(t *testing.T) {
+	e, mark := newAptEnv(t)
+	p := filepath.Join(e.root, "queued.conf")
+	c := rowOf(e, p, func() {
+		e.w.mu.Lock()
+		defer e.w.mu.Unlock()
+		if err := os.WriteFile(mark, ourMark(t, time.Now()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		put(t, p, "queued change\n", 0o644)
+		if err := os.Remove(mark); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if c.Origin != store.OriginAuto {
+		t.Errorf("event handled after apt ended: origin %q", c.Origin)
 	}
 }
 
@@ -151,7 +189,7 @@ func TestAptDirMovedJustBeforeEnd(t *testing.T) {
 	c = rowOf(e, p, func() {
 		os.WriteFile(mark, ourMark(t, time.Now()), 0o644)
 		os.Rename(d, filepath.Join(t.TempDir(), "d"))
-		time.Sleep(20 * time.Millisecond)
+		waitForAptEvents(e)
 		os.Remove(mark)
 	})
 	if c.Kind != "deleted" || c.Origin != store.OriginApt {
@@ -165,7 +203,7 @@ func TestAptEditJustBeforeBegin(t *testing.T) {
 	p := filepath.Join(e.root, "sshd_config")
 	c := rowOf(e, p, func() {
 		put(t, p, "owner\n", 0o644)
-		time.Sleep(20 * time.Millisecond)
+		waitForAptEvents(e)
 		os.WriteFile(mark, ourMark(t, time.Now()), 0o644)
 	})
 	if c.Origin != store.OriginAuto {
@@ -181,7 +219,7 @@ func TestAptLatestEventWins(t *testing.T) {
 	p := filepath.Join(e.root, "a.conf")
 	c := rowOf(e, p, func() {
 		put(t, p, "owner\n", 0o644)
-		time.Sleep(20 * time.Millisecond)
+		waitForAptEvents(e)
 		os.WriteFile(mark, ourMark(t, time.Now()), 0o644)
 		put(t, p, "dpkg\n", 0o644)
 	})
@@ -190,7 +228,7 @@ func TestAptLatestEventWins(t *testing.T) {
 	}
 	c = rowOf(e, p, func() {
 		put(t, p, "dpkg 2\n", 0o644)
-		time.Sleep(20 * time.Millisecond)
+		waitForAptEvents(e)
 		os.Remove(mark)
 		put(t, p, "owner 2\n", 0o644)
 	})
