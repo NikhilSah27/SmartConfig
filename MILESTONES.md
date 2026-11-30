@@ -17,7 +17,8 @@
 - [ ] M7 local model: sc why with llama.cpp, opt-in
 
 Current: **M6 is under way.** The first 13 commits and step 2
-(`sc check --tsv`) are integrated. The next lab step is step 4. See
+(`sc check --tsv`) are integrated. Step 4 provides authenticated guest
+access and read-only boot evidence. The next lab step is step 5. See
 [the evaluation plan](docs/M6_PLAN.md).
 
 M5 is done (tag `m5` on `8f91158`, 2026-10-09). Plan

@@ -6,8 +6,8 @@ The oracle looks at the guest after a change takes effect, and again
 after a reboot (every incident that is not harmless). This module turns
 what it saw into the label: the outcome class, when it showed, and the
 severity that class gives. What it saw comes in as Seen records;
-gathering them through the root channel and from the console is steps
-4 to 6.
+steps 4 to 6 gather them from authenticated guest sessions, the console
+and the stopped guest's system journal.
 
   CLASSES   the outcome classes, worst first, with the severity of each
   FLAKES    the lab's own retry signatures: never a label
@@ -61,7 +61,7 @@ class Seen:
     ssh: bool = True          # a new ssh login (key) from the host
     console: bool = True      # a console login (password)
     admin: bool = True        # id <admin> knows the admin
-    network: bool = True      # a route to the outside, through the root channel
+    network: bool = True      # an outside route observed in the authenticated guest
     applied: int = 0          # the applies command's exit status (update-grub's among them)
     unit: str = ""            # the unit a restart:UNIT applies restarted
     failed: tuple = ()        # units failed now that did not fail in the control's list

@@ -25,6 +25,7 @@ import argparse
 import contextlib
 import ctypes
 import fcntl
+import getpass
 import hashlib
 import http.server
 import json
@@ -1555,6 +1556,34 @@ def ssh(port, key, command, timeout, input=None, user=GUEST_USER):
     return run_timed(ssh_argv(port, key, user) + [command], timeout, input)
 
 
+def install_eval_profile(port, key, password):
+    """Set the installed-server profile on a fresh evaluation overlay over owner SSH."""
+    if not password or any(c in password for c in ("\n", "\r", "\0")):
+        raise LabError("expected a nonempty single-line guest password")
+    setup = """set -eu
+test "$(id -un)" = owner
+test "$(hostname -s)" = sclab
+id -nG | tr ' ' '\\n' | grep -qx sudo
+test ! -e /usr/sbin/sc
+sudo -n test -f /etc/sudoers.d/90-cloud-init-users
+sudo -n /usr/sbin/visudo -c >/dev/null
+sudo -n /usr/sbin/chpasswd
+sudo -n /usr/bin/unlink /etc/sudoers.d/90-cloud-init-users"""
+    if not ssh(port, key, setup, 60, input="owner:" + password + "\n").ok:
+        raise LabError("installed-server guest setup failed")
+    # A fresh authenticated connection must require the owner's password.
+    # Query effective sshd settings under the password-authenticated sudo.
+    verify = """set -eu
+sudo -k
+if sudo -n /usr/bin/true 2>/dev/null; then exit 1; fi
+config=$(sudo -S -p '' /usr/sbin/sshd -T -C user=owner,host=localhost,addr=127.0.0.1)
+printf '%s\\n' "$config" | grep -qx 'passwordauthentication no'
+printf '%s\\n' "$config" | grep -qx 'kbdinteractiveauthentication no'
+systemctl is-active --quiet serial-getty@ttyS0.service"""
+    if not ssh(port, key, verify, 60, input=password + "\n").ok:
+        raise LabError("installed-server guest authentication checks failed")
+
+
 def scp_to(port, key, sources, dest, timeout, user=GUEST_USER):
     """Copy local files to dest in the guest."""
     sources = [sources] if isinstance(sources, str) else list(sources)
@@ -1657,6 +1686,8 @@ def _up_state_or_fail(cache):
     st = _read_up(cache)
     if st is None or not _is_up_process(st.get("pid")):
         raise LabError("no VM is up: start one with vm.py up uefi|bios")
+    if st.get("ready", True) is False:
+        raise LabError("the installed-server guest is starting; vm.py stop is available")
     return st
 
 
@@ -1674,6 +1705,13 @@ def cmd_provision(conf, a):
 
 def cmd_up(conf, a):
     install_signal_handlers()
+    if a.installed_server:
+        if sys.stdin.isatty():
+            password = getpass.getpass("Password for the disposable guest owner: ")
+        else:
+            password = sys.stdin.readline().removesuffix("\n")
+        if not password:
+            raise LabError("supply the guest owner's password on standard input")
     cache = ensure_cache()
     with lab_lock(cache):
         check_image(conf, cache)
@@ -1689,13 +1727,22 @@ def cmd_up(conf, a):
             vm.start()
             tap = SerialTap(vm.serial_sock, os.path.join(run, "serial.raw"),
                             console_path=os.path.join(run, "console.sock"),
-                            input_log=os.path.join(run, "input.log"), t0=vm.t0).start(alive=vm.alive)
+                            input_log=None if a.installed_server else os.path.join(run, "input.log"),
+                            t0=vm.t0).start(alive=vm.alive)
             vm.qmp.listeners.append(lambda ev: log("up: QMP %s %s" % (ev["event"], json.dumps(ev["data"]))))
             vm.cont()
-            _write_file(state, json.dumps({
-                "pid": os.getpid(), "qemu_pid": vm.proc.pid, "mode": a.mode, "run": run,
-                "ssh_port": vm.ssh_port, "console": os.path.join(run, "console.sock"),
-                "key": key, "started": _utc()}, indent=1) + "\n", 0o600)
+            up_state = {"pid": os.getpid(), "qemu_pid": vm.proc.pid, "mode": a.mode, "run": run,
+                        "ssh_port": vm.ssh_port, "console": os.path.join(run, "console.sock"),
+                        "key": key, "started": _utc(), "ready": not a.installed_server}
+            _write_file(state, json.dumps(up_state, indent=1) + "\n", 0o600)
+            if a.installed_server:
+                if not wait_ssh(vm.ssh_port, key, conf.int("BUDGET_LOGIN_SSH"), abort=lambda: not vm.alive()):
+                    raise LabError("installed-server guest SSH did not become ready")
+                install_eval_profile(vm.ssh_port, key, password)
+                del password
+                up_state["ready"] = True
+                _write_file(state, json.dumps(up_state, indent=1) + "\n", 0o600)
+                log("up: installed-server profile verified")
             log("up: %s VM running (QEMU pid %d), run %s" % (a.mode, vm.proc.pid, run))
             log("up: vm.py ssh | vm.py console | vm.py stop (or Ctrl-C here)")
             while vm.alive():
@@ -1799,6 +1846,8 @@ def main(argv=None):
     p = sub.add_parser("up", help="boot a throwaway VM in the foreground")
     p.add_argument("mode", choices=MODES)
     p.add_argument("--keep", action="store_true", help="keep its disk afterwards")
+    p.add_argument("--installed-server", action="store_true",
+                   help="apply the M6 owner login and sudo policy; read a guest password from stdin")
     p.set_defaults(fn=cmd_up)
     p = sub.add_parser("ssh", help="ssh to the VM that up runs")
     p.add_argument("--port", type=int, help="this forwarded port instead")

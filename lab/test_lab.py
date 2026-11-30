@@ -28,6 +28,7 @@ import http.client
 import io
 import json
 import os
+from pathlib import Path
 import re
 import signal
 import socket
@@ -2277,6 +2278,79 @@ class TestVmProcess(CacheCase):
         with self.assertRaisesRegex(vm.LabError, r"QEMU did not start \(it exited, exit 1\)") as c:
             self.start("broken")
         self.assertIn("stand-in: could not open the disk", str(c.exception))
+
+
+
+class GuestProfileTests(unittest.TestCase):
+    def test_rejects_invalid_password_before_ssh(self):
+        for password in ("", "one\ntwo", "one\rtwo", "one\0two"):
+            with self.subTest(password=password), mock.patch.object(vm, "ssh") as ssh:
+                with self.assertRaises(vm.LabError):
+                    vm.install_eval_profile(2222, "key", password)
+                ssh.assert_not_called()
+
+    def test_password_goes_only_to_stdin_and_policy_is_verified(self):
+        with mock.patch.object(vm, "ssh", return_value=mock.Mock(ok=True)) as ssh:
+            vm.install_eval_profile(2222, "key", "ephemeral-test-value")
+        self.assertGreaterEqual(ssh.call_count, 2)
+        self.assertTrue(any("chpasswd" in c.args[2] for c in ssh.call_args_list))
+        self.assertTrue(any("sudo -S" in c.args[2] for c in ssh.call_args_list))
+        for call in ssh.call_args_list:
+            self.assertNotIn("ephemeral-test-value", str(call.args))
+            self.assertIn("ephemeral-test-value", call.kwargs["input"])
+
+    def test_failed_setup_never_reports_a_ready_guest(self):
+        with mock.patch.object(vm, "ssh", return_value=mock.Mock(ok=False)) as ssh:
+            with self.assertRaises(vm.LabError) as error:
+                vm.install_eval_profile(2222, "key", "ephemeral-test-value")
+        self.assertNotIn("ephemeral-test-value", str(error.exception))
+        self.assertEqual(ssh.call_count, 1)
+
+    def test_starting_state_allows_stop_but_holds_profile_clients(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "up.json"
+            state.write_text('{"pid":345,"ready":false}')
+            with mock.patch.object(vm, "_is_up_process", return_value=True):
+                self.assertEqual(vm._read_up(tmp)["pid"], 345)
+                with self.assertRaisesRegex(vm.LabError, "starting"):
+                    vm._up_state_or_fail(tmp)
+                state.write_text('{"pid":345}')
+                self.assertEqual(vm._up_state_or_fail(tmp)["pid"], 345)
+
+    def test_profile_boot_publishes_starting_and_ready_states(self):
+        with tempfile.TemporaryDirectory() as cache, contextlib.ExitStack() as patches:
+            run = os.path.join(cache, "run")
+            os.mkdir(run)
+            def stub(name, **kw):
+                return patches.enter_context(mock.patch.object(vm, name, **kw))
+            stub("install_signal_handlers")
+            stub("ensure_cache", return_value=cache)
+            stub("lab_lock", return_value=contextlib.nullcontext())
+            stub("check_image")
+            stub("find_ref")
+            stub("key_paths", return_value=("key", "key.pub"))
+            stub("git_head", return_value=("sha", "sha", False))
+            stub("new_run_dir", return_value=run)
+            stub("make_overlay", return_value=("disk", "vars"))
+            machine = stub("Vm").return_value
+            machine.proc.pid = 4321
+            machine.ssh_port, machine.t0 = 2222, 0
+            def guest_exited():
+                self.assertTrue(vm._read_up(cache)["ready"])
+                return False
+            machine.alive.side_effect = guest_exited
+            tap = stub("SerialTap").return_value.start.return_value
+            tap.data.return_value = b""
+            def waiting(*args, **kw):
+                self.assertFalse(vm._read_up(cache)["ready"])
+                return True
+            stub("wait_ssh", side_effect=waiting)
+            install = stub("install_eval_profile")
+            stub("log")
+            patches.enter_context(mock.patch.object(sys, "stdin", io.StringIO("guest-only\n")))
+            vm.cmd_up(mock.Mock(), types.SimpleNamespace(mode="uefi", keep=True, installed_server=True))
+            install.assert_called_once_with(2222, "key", "guest-only")
+            self.assertIsNone(vm._read_up(cache))
 
 
 if __name__ == "__main__":

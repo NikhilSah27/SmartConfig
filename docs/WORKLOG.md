@@ -43,8 +43,9 @@ after every step. For the full history, decisions and recovery guide see
   L1 high, all six fixed). **All nine steps of the round are built and
   reviewed.** The handoff, now history: `~/smartconfig-work/M5FU-RESUME.md`.
 - **M6 is under way.** All 13 initial commits are on main. Step 2 adds
-  `sc check --tsv` for the evaluation runner. The next lab work is step
-  4. The live incident results and accuracy report are still outstanding.
+  `sc check --tsv` for the evaluation runner. Step 4 adds authenticated guest setup and
+  read-only boot evidence. Step 5 is next. The live incident results and
+  accuracy report are still outstanding.
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
   an exception to the one-binary and dependency rules.
@@ -3705,3 +3706,28 @@ The fresh Go suites passed as the regular user, under the race detector,
 and as root. The M1 binary also passed the migrated-store compatibility
 test. The integration log is
 `~/smartconfig-work/m6/logs/step2-integration-20261130.log`.
+
+### 2026-11-30 — M6 step 4, owner login and stopped-boot evidence
+
+The installed-server overlay uses the existing owner key for SSH and a
+fresh password for sudo and serial login. A live UEFI run verified both
+logins, password-required sudo, and a normal transition to rescue mode.
+The serial recording captured rescue mode. After shutdown, the reader
+returned 197 system-manager records with the independently observed boot
+ID. The password was absent from the serial recording. A separate fresh
+healthy UEFI boot returned 449 records.
+
+Archived BIOS and UEFI runs each supplied one healthy and one failed
+boot, with serial offsets and boot IDs recorded independently. The failed
+boots showed a device timeout and a failed dependency for /mnt/backup.
+Neither healthy boot showed those messages. Recovered journal files
+(`.journal~`) supplied the failed boots' records. The source overlay
+hashes matched before and after inspection. These checks exercise the
+evidence reader. Live evaluation of the incident catalogue is pending.
+
+The run summaries are in `~/smartconfig-work/m6/logs/` under
+`step4-profile-rescue-20261130.log`, `step4-live-observe-20261130.log`
+and `step4-offline-complete-20261130.jsonl`.
+
+The build, formatting, vet, Go suite, race detector and M1 store
+compatibility check passed locally. All 495 Python lab tests passed.

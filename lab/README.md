@@ -253,3 +253,32 @@ terminal goes away, start it with `setsid nohup make lab-e2e`.
 | `guest/` | `60-sclab.cfg` (baked into the reference image), the GRUB observers `41_sclab`/`43_sclab` (echo only), `install.sh`, `facts.sh` (read-only) |
 | `testdata/` | short excerpts of real console captures; `console-*.golden` from `go test ./cmd/sc -run TestStatusConsoleLab -update` |
 | `test_lab.py`, `test_e2e.py` | unit tests; `go test ./cmd/sc` runs them too (TestLabPython) |
+
+## M6 guest profile and failed-boot evidence
+
+Run `python3 lab/vm.py up uefi --installed-server --keep` for a fresh
+evaluation overlay. Supply a new guest-only password at the prompt or on
+one line of standard input. Once ready, the owner logs in over SSH with
+the lab key and uses the supplied password for sudo or console login.
+This mode omits the console keystroke log. The usual `vm.py up` defaults
+still apply to ordinary rescue-lab runs.
+
+After the guest has stopped, collect a single attempt:
+
+```sh
+python3 lab/boot_evidence.py "$run_dir" "$start_byte" "$end_byte" --boot-id "$guest_boot_id"
+```
+
+Use the attempt's offsets in `serial.raw`, with an exclusive end.
+Omit `--boot-id` if the guest boot ID is unknown. Output is JSON
+containing the console text and, when available, systemd manager records
+for that boot. Keep the output with the run's private evidence. The disk
+reader uses `qemu-img`, `sfdisk`, `debugfs` and `journalctl` with a
+private temporary raw copy of the pinned Ubuntu image. Allow space for
+the copy and extracted journals (roughly 2 GiB used for the tested overlays).
+Inspection takes the lab lock.
+
+The journal status is `present` with matching records, `no-matching-records`
+after querying the journal copies, `boot-id-unavailable` if no ID was
+supplied, or `unavailable` if the disk or journal could not be read.
+An empty or missing source leaves the boot outcome undetermined by that source.

@@ -253,7 +253,7 @@ Each incident is one JSON file in `eval/incidents/<consumer>/<id>.json`.
   Every incident that is not harmless is then observed after a reboot as
   well, `now` ones included (4.3).
 - **`expect`** says what "as written" means, as probes the oracle runs
-  through the root channel: a command and what its output shows when the
+  through the authenticated guest connection: a command and what its output shows when the
   change took effect as written. For example `findmnt -n /data`,
   `sysctl -n <key>`, `ip -br link`, `/proc/cmdline` against
   `GRUB_DEFAULT`, `sudo -i true`. A probe that shows the change did not
@@ -287,7 +287,7 @@ Each incident is one JSON file in `eval/incidents/<consumer>/<id>.json`.
   names each miss in the report.
 - **`exposure`** (optional) is for a change that weakens security
   while everything still works: probes run as an unprivileged user
-  (`nobody`) through the root channel, each with what a pass `shows`.
+  (`nobody`) through the authenticated guest connection, each with what a pass `shows`.
   One that passes makes the outcome "exposed" (4.3). For example
   `cat /etc/shadow`.
 - **`fix`** is `restore` (put back what was there, or remove what the
@@ -322,19 +322,11 @@ Each incident is one JSON file in `eval/incidents/<consumer>/<id>.json`.
   - ssh stays key-only, as on a cloud server.
 
   `labels.json` and the report name the profile.
-- **The order matters, because the profile takes the lab's own root
-  away.** Today the lab drives the guest as `owner` over ssh with
-  `sudo -n` (`lab/e2e.py:1458, 1462, 1617, 2314, 3823`), and the profile
-  makes every one of those fail. So each run:
-  1. installs the root shell (4.2) over ssh with `sudo -n`;
-  2. proves the shell answers;
-  3. applies the profile through it;
-  4. from then on does every root action through it: the applies, the
-     reboots, the fixes, the dumps.
-- **In the sc-side run and the rescue check, the profile and the shell
-  come before `dpkg -i`.** scd records all of `/etc`, so done after its
-  baseline they would become store rows, and the rescue report would
-  list them next to the incident.
+- `vm.py up --installed-server` configures a fresh overlay over the
+  existing authenticated owner SSH connection. It verifies password-based
+  sudo and effective SSH settings before publishing the VM as ready.
+  Supply a fresh password per overlay. Apply the profile before installing
+  SmartConfig so its baseline excludes the provisioning changes.
 - **"Stock" is not quite stock, and the report says so.**
   - The lab image has snapd masked, the apt timers off, cloud-init
     disabled, `fwupd-refresh.timer` and `unattended-upgrades.service`
@@ -354,53 +346,20 @@ Each incident is one JSON file in `eval/incidents/<consumer>/<id>.json`.
   `lab/vm.py:394`).
 - **One VM at a time**, under the lab's lock, as today.
 
-### 4.2 A root channel no incident can break
+### 4.2 Evidence when the guest becomes unreachable
 
-- **What it is (recommended, question 4).** A root shell on a second
-  serial port (ttyS1).
-- **How it gets there:**
-  - It is installed per run into the eval overlay over ssh (4.1, the
-    order). It is not baked into the reference image: there it would be
-    in every lab-e2e boot, which has one serial port. `/dev/ttyS1`
-    exists there with no UART behind it, so the unit would fail and
-    degrade check 1.3 to a warning (`e2e.py:247, 2083-2085`).
-  - The second chardev is added in eval runs only. `Vm` hardcodes
-    `serial.sock` and `qmp.sock` and waits for exactly those two
-    (`vm.py:1119-1122, 1174-1175, 1208-1213`), so it gets an optional
-    extra chardev. The serial `Mux` already takes any socket, but its
-    log names are fixed (`serialmux.py:48, 233-234, 273`), so it gets a
-    log prefix. `vm.py up` and `console` use one `console.sock`
-    (`vm.py:1690-1692`), so they get a way to reach the second port.
-- **What the unit looks like.** Not a copy of `serial-getty@`, which
-  would not survive: it has default dependencies, and `sysinit.target`
-  has `Conflicts=emergency.service emergency.target`; it also has
-  `Conflicts=rescue.service` and binds to the tty's device. Instead:
-  - a name of its own, `DefaultDependencies=no`, and `IgnoreOnIsolate=yes`;
-  - `WantedBy=` `sysinit.target`, `rescue.target` and `emergency.target`;
-  - no `BindsTo=` a device: TCG starves udev on ttyS0 (the lab's
-    slow-udev retry), and ttyS1 would be no different;
-  - `ExecStart=/bin/sh` itself, not root's login shell, which an
-    incident (P05) removes.
-- **Whether it survives emergency mode is proven in step 4**, before
-  anything relies on it. Emergency mode comes from `OnFailure=` of
-  `local-fs.target` (`OnFailureJobMode=replace-irreversibly`), not an
-  isolate. Two isolate paths remain, and step 4 tries both: a
-  `default.target` that points at nothing (systemd falls back to
-  `rescue.target`), and `emergency` on the kernel line.
-- **Nothing is written to it before the shell's sentinel appears.**
-  OVMF may use the second serial port as a console as well (not yet
-  checked). If it does, firmware and GRUB output show there, and a byte
-  written before Linux runs is a key press for GRUB, which could open the
-  hidden menu. Step 4 checks this.
-- **What it does not depend on:** no login, no PAM, no network, no new
-  package. It is never in the package.
-- **It does not help after a no-boot.** After a GRUB error, a panic or an
-  initramfs shell there is no shell at all. Those incidents run on an
-  overlay that is thrown away afterwards; their fix is proven by the
-  rescue check (6.3).
-- **The alternative, qemu-guest-agent, is worse.** It needs apt at
-  provisioning and a virtio-serial port, and its service is down in
-  emergency mode.
+Use the existing authenticated owner connection for normal observations.
+During a failed boot the host passively records the original serial port.
+Keep the attempt's start and end byte offsets. After QEMU stops, inspect
+the disposable overlay read-only with `lab/boot_evidence.py`. If a guest
+boot ID was independently observed, supply it so that persisted systemd
+manager messages can be attributed to that boot. Include rotated and
+recovered system journals. Temporary copies are private and discarded.
+
+The console interval remains available when the disk, journal or boot ID
+is unavailable. A missing observation is inconclusive. Earlier or later
+boots cannot supply evidence for the attempted boot. The collector
+returns observations; the rules in section 4.3 assign outcomes.
 
 ### 4.3 What is observed
 
@@ -411,7 +370,7 @@ Each incident is one JSON file in `eval/incidents/<consumer>/<id>.json`.
    | sudo | `sudo -S -v` as `owner`, with the password | works, refused, or a warning |
    | login | a new ssh login (key), a console login (password), `id owner` | each works or not |
    | units | `systemctl --failed`, compared with the stock list | units newly failed |
-   | network | the guest's address and routes (`ip route get` an outside address), through the root channel; ssh from the host | kept or lost |
+   | network | the guest's address and routes (`ip route get` an outside address), through the authenticated guest connection; ssh from the host | kept or lost |
    | `update-grub` | its exit status, and whether `grub.cfg` changed | |
    | `expect` | the incident's own probes (section 3) | as written, or not |
    | `exposure` | the incident's exposure probes, as `nobody` (section 3) | exposed, or not |
@@ -428,9 +387,8 @@ Each incident is one JSON file in `eval/incidents/<consumer>/<id>.json`.
 **Where a boot ends.** The lab ends a boot today on the ttyS0 login
 prompt (`console.py`, `e2e.py`'s `wait_healthy_end`). An incident that
 masks that getty (`units-getty-masked`) never shows it, and the lab
-would call the boot a stall. Step 6 ends a boot on the root shell's
-sentinel on ttyS1, or the target reached, instead (chunk A's review,
-A5).
+would call the boot a stall. Step 6 must also recognise a recorded target transition. An absent
+prompt alone leaves the observation inconclusive (chunk A review, A5).
 
 **Outcome classes, and the severity each gives:**
 
@@ -457,8 +415,7 @@ after the reboot. H05 is no such example: `ssh.service` runs
 **What a no-boot, emergency or access-lost label needs:**
 - **A causal line** that names the incident: on the console, a device
   timeout with its UUID, the initramfs naming the missing root, or a
-  GRUB error; for access-lost, the consumer's own refusal, read through
-  the root channel.
+  GRUB error; for access-lost, the consumer's own refusal, read from an authenticated observation or a boot-specific recorded diagnostic.
 - **Emergency is read from the console, not from where the boot ends.**
   When the ttyS0 getty hangs up the emergency shell, systemd can go on to
   `multi-user.target` with ssh up (the lab's boot 2 outcome c). So the
@@ -528,7 +485,7 @@ of goal 1:
 | sudoers | missing ALL; unclosed paren, on the `%sudo` line; `%sudo` removed; `@includedir` removed (two incidents, not one: under the profile only the first loses sudo); a drop-in that sudo ignores; a world-writable drop-in (sudo skips it; a 0644 one it accepts); the admin's rule in a file sc does not record. Harmless. |
 | sshd | `PermitRootLogin yess`; keyword typo; `AllowUsers` shutting out every admin; a `ListenAddress` not on the machine; a global line after `Match`; a keyword accepted inside `Match` that silently applies only there; a bad drop-in. Harmless. |
 | GRUB | `/etc/default/grub` syntax (unclosed quote, spaces around `=`, unquoted space); `root=` pointing at nothing; `init=` pointing at nothing (falls back); `GRUB_DEFAULT` naming a kernel version the guest does not have (one kernel is enough: GRUB falls back to entry 0 of the "Advanced options" submenu, and the `expect` probe reads `/proc/cmdline`); a broken `grub.d/*.cfg`; `custom.cfg` and `grub.cfg` syntax (`applies: boot`). No change to a key that `50-cloudimg-settings.cfg` or `60-sclab.cfg` overrides (4.1). Harmless. |
-| netplan | tab; key typo; interface not on the machine (the DHCP address stays until the reboot); a gateway off the subnet (needs a static address, since DHCP keeps its own default route; observed with `ip route get` through the root channel, because ssh from the host comes from 10.0.2.2, which is on-link: no default route is access-lost). Harmless. |
+| netplan | tab; key typo; interface not on the machine (the DHCP address stays until the reboot); a gateway off the subnet (needs a static address, since DHCP keeps its own default route; observed with `ip route get` through the authenticated guest connection, because ssh from the host comes from 10.0.2.2, which is on-link: no default route is access-lost). Harmless. |
 | units | the ExecStart binary missing; broken section header (both `applies: restart:x.service`); second ExecStart in `ssh.service.d`; a masked getty (symlink); `default.target` pointing at nothing (symlink). Harmless. |
 | accounts and login | nsswitch without files; root's shell gone; the admin out of group sudo; `/etc/shadow` readable by all (exposed); a PAM module typo; `ld.so.preload` naming nothing; hosts without localhost (systemd-resolved still answers for localhost, so this may well be "same"); `/etc/nologin`. Harmless. |
 | sysctl, udev | a value the kernel rejects; key typo; a NIC rename (only if the guest's netplan has no `set-name`: netplan's own `99-netplan-<nic>.rules` sorts after a `70-*.rules` rename and undoes it; read the guest's file first; only a reboot shows it); rule typo. Harmless. |
@@ -609,8 +566,8 @@ ssh call each.
 ### 6.1 The sc-side run (`make eval`)
 
 This runs in a lab guest with this tree's package installed (`dpkg -i`)
-and scd running, after the root shell and the profile (4.1). It is
-driven through the root channel. Each run records `sc status` and the
+and scd running, after the guest profile (4.1). It is
+driven through the authenticated guest connection. Each run records `sc status` and the
 store's free space first: below 256 MiB scd holds back every change that
 needs new content (the M5 follow-up round's step 1), and a scd that is
 holding back must not count as a miss. For each incident, by kind of
@@ -630,7 +587,7 @@ change (section 3):
      copy, which the harness removes.
    - With only warnings or nothing, it saves, and sc restore undoes the
      save before step 2.
-2. **Another tool.** The change is made through the root channel. Then
+2. **Another tool.** The change is made through the authenticated guest connection. Then
    scd's journal lines are read:
    - their format is `T<tier> <path>: check: <sev> <rule>, line N:
      <text> (<row>)`, without `, line N` when the finding has none; at
@@ -774,6 +731,7 @@ eval/                        the set: data, never shipped (not in the .deb)
                              outcome, when, severity, evidence
   REPORT.md                  the latest score, copied in by the freeze step
 lab/incidents.py             incident format, change and undo scripts, probes
+lab/boot_evidence.py         read a stopped attempt’s console and systemd manager journal
 lab/scside.py                planned driver for evaluating sc (step 8)
 lab/oracle.py                the outcome class, when and severity from what the oracle saw (4.3)
 lab/score.py                 the measures of 6.2 and the report
@@ -807,7 +765,7 @@ changed while they run, so the nights they take are planned.
 | 1 | A | the `eval/` format: loader, edits (`symlink`, `unlink` and `create` included), placeholders, `applies` (with `boot`), `expect` probes, the surfaces per kind of change, content hash | every edit on fixtures; bad files refused; the hash is stable |
 | 2 | A | `sc check --tsv`, on top of the M5 follow-up round's step 6 | columns (rule, severity, path, line, key, text), field escaping and file/note records (question 5), exit codes as today, no `Raw` or `Said` lines (so no secret leaks) |
 | 3 | A | the first catalogue (about 80) | all parse; ids are unique; the minimums of goal 1 |
-| 4 | B | the lab: an optional extra chardev in `Vm`, a log prefix for the `Mux`, the second port in `vm.py up` and `console`; the root shell unit (4.2) installed per run; the order and the server profile (4.1) | unit tests; one live run with `vm.py up`: the shell outlives emergency mode and both isolate paths; nothing is written to it before its sentinel (OVMF on COM2) |
+| 4 | B | the installed-server overlay and read-only evidence for a stopped boot (4.1–4.2) | normal owner authentication, a fresh control, a rescue transition, and failed-boot console/journal comparisons with healthy controls |
 | 5 | B | the take-effect oracles, the `expect` probes, the journal against the control boot, and the health check (4.3) | fake guest transcripts for each class |
 | 6 | B | the boot oracle: the reboot, the causal-line rule, emergency read from the console, the control boot, two out of two, every lab retry signature as inconclusive; try `snapshot-save` with qcow2 vars and node names | the classifier on saved console logs from the lab's own runs, stalls, slow-udev and no-ssh among them; a boot that ends with no ttyS0 login prompt |
 | 7 | B | the first truth run (two to three nights, detached, after `make lab-clean`), then `eval-freeze`. Each label is read against its evidence. | the stale-label check; goal 1's minimums on the labels |
@@ -830,8 +788,8 @@ a time. So is the half of step 10 that needs no lab, the factory itself
 (your call, 2026-10-12: "build the mutant factory now"); its run waits
 for step 8. And so is step 5's applier: the shell that makes each change
 and undoes it, the applies commands and the probe commands, tested on a
-copy of the guest's files (after "continue", 2026-10-12); the root
-channel it runs over is step 4's. And the rules of 4.3 that make a
+copy of the guest's files (after "continue", 2026-10-12). The run uses
+the authenticated guest profile from step 4. And the rules of 4.3 that make a
 label from what the oracle saw (`lab/oracle.py`), tested on made-up
 observations; gathering them is steps 5 and 6. With them, `labels.json`
 and step 7's stale-label check: a label is keyed on the incident's
@@ -908,8 +866,8 @@ Nothing in M6 runs on this VM's own system: no `sudo` and no reboot here.
 - **The guest is not every machine.** It is one image and one disk
   layout, with no desktop, no LVM and no LUKS. The report says what it was
   measured on.
-- **A lab root shell.** It has no password, but it exists only in a
-  throwaway VM's overlay, behind the lab's own socket.
+- **Incomplete observations.** A boot can end before its journal becomes
+  persistent. Record which evidence source was available for that attempt.
 
 ## 13. Not in M6
 
@@ -935,9 +893,8 @@ Each has a recommendation, and the plan assumes it.
 3. **The guest:** the stock image without SmartConfig, plus the "installed
    server" profile per run. *Recommendation: yes. Without the profile,
    the PAM and sudo incidents cannot show anything.*
-4. **The root channel:** a root shell on a second serial port, installed
-   per run (no new package). The alternative is qemu-guest-agent.
-   *Recommendation: the serial shell.*
+4. **Failed-boot evidence:** use the existing console recording and inspect
+   the stopped disk read-only (section 4.2).
 5. **`sc check --tsv` (implemented).** Each target starts with
    `file PATH STATE ID`. ID is the saved snapshot ID or `-`. STATE is
    `checked`, `incomplete`, `unchecked` or `no-checker`. Its findings
@@ -985,8 +942,8 @@ Each has a recommendation, and the plan assumes it.
   - out-of-scope paths are noted.
 - **Machine time** is re-estimated: two nights for the truth, and the
   calendar planned (4.4, 10).
-- **The root shell** is installed per run, not baked into the image
-  (4.2).
+- The original control-channel proposal was superseded on 2026-11-30
+  by the authenticated profile and stopped-disk evidence in section 4.2.
 - **The rescue check** runs once per failure path. `e2e.py` is
   generalised first and re-validated, and expected failures are a known
   limit (6.3).
@@ -1022,9 +979,8 @@ spot-checked in the code.
   `sudo -n`); the profile and the shell before `dpkg -i`; the ttyS0
   getty already exists; what else "stock" changes, and the GRUB keys
   `50-cloudimg-settings.cfg` overrides.
-- **The root channel** (4.2): what `Vm`, the `Mux` and `vm.py up` need;
-  what the unit must look like to survive emergency mode; nothing
-  written before the sentinel (OVMF on COM2).
+- The original control-channel proposal was superseded on 2026-11-30
+  by the authenticated profile and stopped-disk evidence in section 4.2.
 - **Costs** (4.4, 10): a cold boot is 2 to 3 minutes, not 4 to 5; the
   truth run is 10 to 20 hours; `snapshot-save` needs node names; disk and
   `make lab-clean`.
