@@ -733,6 +733,9 @@ eval/                        the set: data, never shipped (not in the .deb)
 lab/incidents.py             incident format, change and undo scripts, probes
 lab/boot_evidence.py         read a stopped attempt’s console and systemd manager journal
 lab/scside.py                planned driver for evaluating sc (step 8)
+lab/health.py                authenticated owner SSH, sudo, failed units and post-repair health
+lab/consumer_journal.py      service diagnostics compared with a recorded control
+lab/effect.py                take-effect outcome from recorded measurements
 lab/oracle.py                the outcome class, when and severity from what the oracle saw (4.3)
 lab/score.py                 the measures of 6.2 and the report
 lab/factory.py               the mutation operators, deterministic

@@ -44,8 +44,8 @@ after every step. For the full history, decisions and recovery guide see
   reviewed.** The handoff, now history: `~/smartconfig-work/M5FU-RESUME.md`.
 - **M6 is under way.** All 13 initial commits are on main. Step 2 adds
   `sc check --tsv` for the evaluation runner. Step 4 adds authenticated guest setup and
-  read-only boot evidence. Step 5 is in progress. Its post-repair health
-  check has passed on a fresh UEFI guest. The live incident results and
+  read-only boot evidence. Step 5 is in progress. Its recorded effect assessor, service-journal
+  comparison and post-repair health check passed on a fresh UEFI guest. The live incident results and
   accuracy report are still outstanding.
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
@@ -3751,3 +3751,32 @@ Step 5 remains open for take-effect observations, service-specific
 journal comparisons and the evaluation runner's use of the health check.
 
 Formatting, vet and the Go suite passed. All 501 Python lab tests passed.
+
+### 2026-11-30 — M6 step 5, take-effect measurements
+
+The service-journal comparator reads a single consumer's messages in two
+boot-identified windows. It reports new diagnostics by fingerprint.
+The effect reader checks an incident's content hash, recorded expectations,
+health and journal evidence before passing an observation to the existing
+classifier. Incomplete inputs, transport errors and mixed-up boot IDs
+are inconclusive. Health now captures the boot ID, sudo result and failed
+unit list in a single fresh owner SSH session.
+
+A fresh UEFI guest ran a benign fixture service that read a config value.
+The file expectation passed and the service emitted one new warning.
+The recorded outcome was `changed` for that warning alone. The post-repair
+check returned healthy. A separate replay of the archived BIOS and UEFI
+mount failures found no new journald or udevd warning. Those boots had
+reported the mount problem through systemd's manager. Logs are in
+`~/smartconfig-work/m6/logs/step5-effect-live-20261130.log` and
+`step5-consumer-replay-20261130.jsonl`.
+
+The take-effect classes, including access loss and exposure, have
+transcript tests. A separate regular-user fixture in a private temporary
+directory measured a synthetic marker as unreadable, then readable. The
+reader returned `same` and `exposed` respectively with other observations
+held fixed. The live guest fixture used an ordinary config change.
+Sign-off on that coverage for security-sensitive cases is pending.
+
+The build, formatting, vet, Go suite, race detector and M1 compatibility
+check passed locally. All 516 Python lab tests passed.

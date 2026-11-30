@@ -3,9 +3,10 @@ import json
 import unittest
 from unittest.mock import patch
 
+import health
 import vm
 
-import health
+BOOT = "12345678-0000-4000-8000-000000000001"
 
 
 def result(code=0, out="", err=""):
@@ -41,21 +42,29 @@ class HealthTests(unittest.TestCase):
 
     def test_fresh_authenticated_checks_return_failed_unit_names(self):
         rows = [{"unit": "old.service", "active": "failed"}]
-        self.assertEqual(self.observe(result(), result(out=json.dumps(rows))), self.control)
-        self.assertEqual(self.observe(result(), result(out="[]"))["failed_units"], [])
+        observed = self.observe(result(out=BOOT + "\n0\n" + json.dumps(rows)))
+        self.assertEqual(observed, dict(self.control, boot_id=BOOT, sudo_warning=False))
+        self.assertEqual(self.observe(result(out=BOOT + "\n0\n[]"))["failed_units"], [])
 
     def test_transport_failure_and_failed_unit_query_preserve_unknowns(self):
         for code in [124, 255]:
             obs = self.observe(result(code))
             self.assertEqual((obs["ssh"], obs["sudo"], obs["failed_units"]), ("unavailable", "unknown", None))
-        for query in [result(1), result(out="bad"), result(out='[{}]'), result(out="null")]:
-            obs = self.observe(result(1), query)
+        for query in [result(1, BOOT + "\n1\n"), result(out=BOOT + "\n1\nbad"),
+                      result(out=BOOT + "\n1\n[{}]"), result(out=BOOT + "\n1\nnull")]:
+            obs = self.observe(query)
             self.assertEqual((obs["ssh"], obs["sudo"], obs["failed_units"]), ("connected", "failed", None))
 
     def test_interrupted_remote_check_is_inconclusive(self):
-        obs = self.observe(result(137), result(out="[]"))
-        self.assertEqual(obs["sudo"], "unknown")
-        self.assertEqual(health.compare(self.control, obs)["status"], "inconclusive")
+        for response in [result(137), result(out="bad boot\n0\n[]"), result(out=BOOT + "\n137\n[]")]:
+            obs = self.observe(response)
+            self.assertEqual(obs["sudo"], "unknown")
+            self.assertEqual(health.compare(self.control, obs)["status"], "inconclusive")
+
+    def test_sudo_warning_is_observed_without_recording_stderr(self):
+        obs = self.observe(result(out=BOOT + "\n0\n[]", err="sudo: guest fixture warning"))
+        self.assertTrue(obs["sudo_warning"])
+        self.assertNotIn("fixture warning", json.dumps(obs))
 
     def test_only_profile_guest_can_receive_a_password(self):
         with patch.object(vm, "ssh") as ssh, self.assertRaises(vm.LabError):

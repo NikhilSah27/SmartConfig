@@ -301,3 +301,52 @@ in that control is allowed. A new failed unit or unsuccessful sudo check
 makes the result unhealthy. Missing measurements can leave it inconclusive.
 For a comparison, the exit codes are 0 (healthy), 1 (unhealthy) and
 2 (inconclusive or input error). Check for exit 0 when capturing a control.
+
+### Comparing service diagnostics
+
+For each observation window, export the service's journal on that guest
+with `journalctl -b --no-pager --all -o json -u NAME.service`. For changes
+during the same boot, select the appropriate time window for each export.
+Keep these files with the private lab evidence. Compare windows from
+the same service and guest configuration using the independently recorded
+boot IDs.
+
+```sh
+python3 lab/consumer_journal.py NAME.service control.jsonl observed.jsonl \
+    --control-boot "$control_id" --observed-boot "$observed_id"
+```
+
+The JSON lists new warning-or-higher messages emitted by the unit, keyed
+by priority and SHA-256 of the message bytes. For a known diagnostic logged
+at a lower priority, pass a pattern such as `--include-message "Invalid key"`.
+Repeated identical messages
+count once. The comparison ignores journal metadata such as timestamps.
+Text that includes changing values can still yield distinct fingerprints.
+An export without records from the selected unit gives an inconclusive
+result. Review the original diagnostic in the private export before
+attributing it to a change. A clean comparison applies only to the
+selected service and priorities in the recorded windows.
+
+### Evaluating a recorded change
+
+`python3 lab/effect.py INCIDENT.json TRANSCRIPT.json` reports the outcome
+observed when a change took effect. It reads local measurements. Supply
+measurements from the same overlay, with separate journal windows for the
+control and observation even when they share a boot. The output describes
+the effect phase. The boot phase and final incident label are separate.
+
+| Transcript field | Recorded value |
+| --- | --- |
+| `incident_hash` | `incidents.content_hash` of the incident file used to collect the evidence |
+| `control`, `observed` | Snapshots from `health.py` including boot ID and the observed sudo warning flag. A separately confirmed SSH refusal can be recorded as `refused`. An unavailable connection stays `unavailable`. |
+| `console`, `admin`, `network` | Booleans from the console login, owner identity lookup and route check |
+| `applied`, `delayed`, `causal`, `runs` | Apply exit code, whether a measured delay exceeded its budget, whether independent evidence names the cause, and the number of matching observations (1 or 2) |
+| `expect`, `facts` | One completed result per declared expectation, in order, with integer `rc` and text `out`. Guest facts supply the incident's placeholders. |
+| `exposure` | One previously observed boolean per declared exposure check, in order. Use an empty array when none is declared. |
+| `journals` | Completed `consumer_journal.py` reports for the relevant services. Include at least one. The assessor checks both boot IDs. |
+| `grub_before`, `grub_after` | SHA-256 of grub.cfg around an `update-grub` apply |
+
+Exit 0 means the reader assigned an effect outcome, including outcomes
+such as `rejected`. Exit 2 means inconclusive or invalid input. Keep
+recorded probe output in the private lab evidence. The reader prints
+classification reasons and diagnostic fingerprints.

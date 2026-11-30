@@ -4,27 +4,39 @@ import getpass
 import json
 from pathlib import Path
 import sys
+import uuid
 
 import vm
 
 
 def observe(state, password):
-    """Open fresh owner connections to the current installed-server guest."""
+    """Observe one boot through one fresh owner SSH session."""
     if state.get("installed_server") is not True:
         raise vm.LabError("start an installed-server guest to measure its health")
     if not password or any(c in password for c in "\r\n\0"):
         raise vm.LabError("supply a single-line disposable guest password")
     port, key = state["ssh_port"], state["key"]
-    result = vm.ssh(port, key, "sudo -k -S -p '' -v", 60, input=password + "\n")
-    snapshot = {"run": Path(state["run"]).name, "ssh": "unavailable", "sudo": "unknown", "failed_units": None}
+    command = """cat /proc/sys/kernel/random/boot_id || exit 2
+sudo -k -S -p '' -v >/dev/null
+printf '%s\\n' "$?"
+exec systemctl list-units --all --failed --no-pager --output=json"""
+    result = vm.ssh(port, key, command, 60, input=password + "\n")
+    snapshot = {"run": Path(state["run"]).name, "boot_id": None, "ssh": "unavailable",
+                "sudo": "unknown", "sudo_warning": None, "failed_units": None}
     if result.timed_out or result.rc == 255:
         return snapshot
     snapshot["ssh"] = "connected"
-    snapshot["sudo"] = {0: "ok", 1: "failed", 127: "failed"}.get(result.rc, "unknown")
-    units = vm.ssh(port, key, "systemctl list-units --all --failed --no-pager --output=json", 60)
-    if units.ok:
+    try:
+        boot, sudo_rc, units = result.out.split("\n", 2)
+        snapshot["boot_id"] = str(uuid.UUID(boot))
+    except ValueError:
+        return snapshot
+    snapshot["sudo"] = {"0": "ok", "1": "failed", "127": "failed"}.get(sudo_rc, "unknown")
+    if snapshot["sudo"] == "ok":
+        snapshot["sudo_warning"] = any(line.startswith("sudo:") for line in result.err.splitlines())
+    if result.ok:
         try:
-            rows = json.loads(units.out)
+            rows = json.loads(units)
         except ValueError:
             return snapshot
         if isinstance(rows, list) and all(isinstance(r, dict) and r.get("active") == "failed"
