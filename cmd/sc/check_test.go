@@ -1,8 +1,11 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -406,6 +409,359 @@ func TestCheckCLISaidShown(t *testing.T) {
 	r = sc(t, "check", "-v", fstab)
 	if strings.Contains(r.stdout, "\x1b") || !strings.Contains(r.stdout, "  "+fstab+`: "findmnt: \x1b[7mbad"`+"\n\n1 blocker, 1 warning in 1 file.") {
 		t.Errorf("with -v: %q", r.stdout)
+	}
+}
+
+// --tsv prints records for a script: a file record, then its findings
+// with their key, then its notes; no table, no summary, and the exit
+// status of the table (M6 question 5).
+func TestCheckCLITSV(t *testing.T) {
+	dir, fstab := checkEnv(t)
+	note := "note\t" + fstab + "\t" + strings.TrimSpace(noValidator) + "\n"
+
+	os.WriteFile(fstab, []byte("/dev/null /data ext4 defaults 0 2\n"), 0o644)
+	if r := sc(t, "check", "--tsv", fstab); r.code != 0 || r.stderr != "" || r.stdout != "file\t"+fstab+"\tchecked\t-\n"+note {
+		t.Errorf("clean: %+v", r)
+	}
+
+	os.WriteFile(fstab, []byte(badFstab), 0o644)
+	r := sc(t, "check", "--tsv", fstab)
+	lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
+	if r.code != 2 || r.stderr != "" || len(lines) != 4 || lines[0] != "file\t"+fstab+"\tchecked\t-" || lines[3]+"\n" != note {
+		t.Fatalf("findings: %+v", r)
+	}
+	for i, want := range [][]string{
+		{"finding", "fstab-source-missing", "blocker", fstab, "1", "-", "/dev/sc-no-such-disk (for /data) is not a device on this machine"},
+		{"finding", "fstab-option-typo", "warning", fstab, "2", "-", `option "defalts" of /x looks like a misspelling of "defaults"`},
+	} {
+		if got := strings.Split(lines[i+1], "\t"); strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("finding %d: %q, want %q", i, got, want)
+		}
+	}
+
+	// Two lines with the same finding have keys of their own, a hash, not
+	// the line; a line that moves keeps its key.
+	keyOf := func(out, line string) string {
+		for _, l := range strings.Split(out, "\n") {
+			if f := strings.Split(l, "\t"); len(f) == 7 && f[1] == "fstab-fields" && f[4] == line {
+				return f[5]
+			}
+		}
+		return ""
+	}
+	os.WriteFile(fstab, []byte("sc-line-one\nsc-line-two\n"), 0o644)
+	r = sc(t, "check", "--tsv", fstab)
+	k1, k2 := keyOf(r.stdout, "1"), keyOf(r.stdout, "2")
+	if r.code != 2 || !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(k1) || !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(k2) || k1 == k2 ||
+		strings.Contains(r.stdout, "sc-line") {
+		t.Fatalf("keys: %+v", r)
+	}
+	// In a file that is not secret, KEY is a hash of the checker's key (here
+	// the line's own key), not that key itself.
+	if lk := check.LineKey([]byte("sc-line-one\nsc-line-two\n"), 1); k1 != tsvKey(lk) || k1 == lk {
+		t.Errorf("key %s, want a hash of %s", k1, lk)
+	}
+	os.WriteFile(fstab, []byte("/dev/null /data ext4 defaults 0 2\nsc-line-two\nsc-line-one\n"), 0o644)
+	if r := sc(t, "check", "--tsv", fstab); keyOf(r.stdout, "3") != k1 || keyOf(r.stdout, "2") != k2 {
+		t.Errorf("moved: %q, keys %s %s", r.stdout, k1, k2)
+	}
+
+	// Warnings alone: exit 0. --as names the path checked, not the file
+	// read. No checker: its own state.
+	os.WriteFile(fstab, []byte("/dev/null /x ext4 defalts,nofail 0 2\n"), 0o644)
+	if r := sc(t, "check", "--tsv", fstab); r.code != 0 || strings.Count(r.stdout, "\nfinding\t") != 1 {
+		t.Errorf("warning only: %+v", r)
+	}
+	cand := filepath.Join(dir, "candidate")
+	os.WriteFile(cand, []byte(badFstab), 0o644)
+	if r := sc(t, "check", "--tsv", "--as", fstab, cand); r.code != 2 || !strings.HasPrefix(r.stdout, "file\t"+fstab+"\tchecked\t-\n") || strings.Contains(r.stdout, cand) {
+		t.Errorf("--as: %+v", r)
+	}
+	other := filepath.Join(dir, "other")
+	os.WriteFile(other, []byte("x\n"), 0o644)
+	if r := sc(t, "check", "--tsv", other); r.code != 0 || r.stdout != "file\t"+other+"\tno-checker\t-\nnote\t"+other+"\tno checker reads this file\n" {
+		t.Errorf("no checker: %+v", r)
+	}
+	// By id: the row's path, and its id, which tells it apart from the
+	// file as it is now (the step 2 review, T4).
+	mustSC(t, "init")
+	id := strings.TrimSpace(mustSC(t, "snapshot", "-q", fstab))
+	if r := sc(t, "check", "--tsv", id, fstab); r.code != 0 || !strings.HasPrefix(r.stdout, "file\t"+fstab+"\tchecked\t"+id+"\n") ||
+		strings.Count(r.stdout, "file\t"+fstab+"\tchecked\t-\n") != 1 {
+		t.Errorf("by id: %+v", r)
+	}
+	// -v shows the validators' lines, which --tsv never carries: refused,
+	// with --as too.
+	for _, args := range [][]string{{"check", "--tsv", "-v", fstab}, {"check", "--tsv", "-v", "--as", fstab, cand}} {
+		if r := sc(t, args...); r.code != 1 || r.stdout != "" || !strings.HasPrefix(r.stderr, "sc: --tsv and -v") || strings.Count(r.stderr, "\n") != 1 {
+			t.Errorf("%q: %+v", args, r)
+		}
+	}
+}
+
+// --tsv carries neither a validator's lines nor what it said behind a
+// note, and its key for a finding a validator named is a hash, not the
+// validator's line.
+func TestCheckCLITSVNoRaw(t *testing.T) {
+	_, fstab := checkEnv(t)
+	os.WriteFile(fstab, []byte("/dev/null /data ext4 defaults 0 2\n"), 0o644)
+	tools := t.TempDir()
+	os.WriteFile(filepath.Join(tools, "findmnt"), []byte("#!/bin/sh\nprintf '/data\\n   [E] sc-raw-word from findmnt\\n'\necho 'sc-said-word' >&2\nexit 1\n"), 0o755)
+	hook := testHookChecks
+	testHookChecks = func(c *check.Checks) { hook(c); c.Run.Dirs = []string{tools} }
+	if v := sc(t, "check", "-v", fstab); !strings.Contains(v.stdout, "sc-raw-word") {
+		t.Fatalf("the fake findmnt found nothing: %+v", v)
+	}
+	r := sc(t, "check", "--tsv", fstab)
+	if r.code != 2 || !strings.Contains(r.stdout, "finding\tfstab-verify\tblocker\t"+fstab+"\t1\t") || strings.Contains(r.stdout, "sc-raw-word") || strings.Contains(r.stdout, "sc-said-word") {
+		t.Errorf("%+v", r)
+	}
+}
+
+// --tsv says which files were not fully checked or not checked, with the
+// status the table gives them, and escapes what it prints.
+func TestCheckCLITSVStates(t *testing.T) {
+	_, fstab := checkEnv(t)
+	os.WriteFile(fstab, []byte("/dev/null /data ext4 defaults 0 2\n"), 0o644)
+	tools := t.TempDir()
+	os.WriteFile(filepath.Join(tools, "findmnt"), []byte("#!/bin/sh\nsleep 30\n"), 0o755)
+	hook := testHookChecks
+	testHookChecks = func(c *check.Checks) { hook(c); c.Run.Dirs, c.Run.Timeout = []string{tools}, 300*time.Millisecond }
+	r := sc(t, "check", "--tsv", fstab)
+	if r.code != 1 || r.stderr != "sc: 1 file not fully checked (see the notes)\n" || !strings.HasPrefix(r.stdout, "file\t"+fstab+"\tincomplete\t-\nnote\t"+fstab+"\t") ||
+		!strings.Contains(r.stdout, "findmnt did not finish in time") {
+		t.Errorf("incomplete: %+v", r)
+	}
+
+	// A drop-in for every unit with a prefix is not checked; its path
+	// carries an escape.
+	testHookChecks = func(c *check.Checks) { c.Run.Dirs = []string{t.TempDir()} }
+	cand := filepath.Join(t.TempDir(), "d.conf")
+	os.WriteFile(cand, []byte("[Service]\nRestart=always\n"), 0o644)
+	p := "/etc/systemd/system/x\x1b[7m-.service.d/a.conf"
+	r = sc(t, "check", "--tsv", "--as", p, cand)
+	if r.code != 1 || r.stderr != "sc: 1 file not checked (see the notes)\n" || strings.Contains(r.stdout, "\x1b") ||
+		!strings.HasPrefix(r.stdout, "file\t"+strconv.Quote(p)+"\tunchecked\t-\nnote\t"+strconv.Quote(p)+"\t\"") {
+		t.Errorf("unchecked: %+v", r)
+	}
+}
+
+// With no argument, a file sc has a checker for but may not read is an
+// unchecked file record and its note.
+func TestCheckCLITSVUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	_, fstab := checkEnv(t)
+	os.WriteFile(fstab, []byte("/dev/null /data ext4 defaults 0 2\n"), 0o000)
+	r := sc(t, "check", "--tsv")
+	if r.code != 1 || r.stderr != "sc: 1 file not checked (see the notes)\n" ||
+		r.stdout != "file\t"+fstab+"\tunchecked\t-\nnote\t"+fstab+"\tnot checked: permission denied (run sc check as root)\n" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// A finding with no line: LINE and KEY are -.
+func TestCheckCLITSVNoLine(t *testing.T) {
+	t.Setenv("SC_HOME", filepath.Join(t.TempDir(), "home"))
+	g, err := check.ParseGraph("check flag /etc/nologin\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := t.TempDir()
+	testHookChecks = func(c *check.Checks) { c.Graph, c.Run.Dirs = g, []string{empty} }
+	t.Cleanup(func() { testHookChecks = nil })
+	cand := filepath.Join(t.TempDir(), "nologin")
+	os.WriteFile(cand, nil, 0o644)
+	r := sc(t, "check", "--tsv", "--as", "/etc/nologin", cand)
+	want := "file\t/etc/nologin\tchecked\t-\nfinding\tflag-nologin\twarning\t/etc/nologin\t-\t-\t/etc/nologin exists, so only root can log in until it is deleted\n"
+	if r.code != 0 || r.stdout != want {
+		t.Errorf("got %+v, want stdout %q", r, want)
+	}
+}
+
+// A TEXT that starts with a double quote is quoted, though nothing in it
+// needs an escape: a sysctl key that starts with one (a fake sysctl says
+// what procps says of it).
+func TestCheckCLITSVLeadingQuote(t *testing.T) {
+	t.Setenv("SC_HOME", filepath.Join(t.TempDir(), "home"))
+	g, err := check.ParseGraph("check sysctl /etc/sysctl.d/q.conf\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := t.TempDir()
+	os.WriteFile(filepath.Join(tools, "sysctl"), []byte("#!/bin/sh\necho 'sysctl: cannot stat /proc/sys/\"net/x: No such file or directory' >&2\nexit 255\n"), 0o755)
+	testHookChecks = func(c *check.Checks) { c.Graph, c.Run.Dirs = g, []string{tools} }
+	t.Cleanup(func() { testHookChecks = nil })
+	cand := filepath.Join(t.TempDir(), "q.conf")
+	os.WriteFile(cand, []byte("\"net.x = 1\n"), 0o644)
+	r := sc(t, "check", "--tsv", "--as", "/etc/sysctl.d/q.conf", cand)
+	text := `"net.x is not a setting of this kernel (a typo, or a module that is not loaded): systemd-sysctl skips the line`
+	var got []string
+	for _, l := range strings.Split(r.stdout, "\n") {
+		if f := strings.Split(l, "\t"); len(f) == 7 && f[0] == "finding" {
+			got = append(got, f[6])
+		}
+	}
+	if len(got) != 1 || got[0] != strconv.Quote(text) {
+		t.Errorf("want TEXT %q: %+v", strconv.Quote(text), r)
+	}
+}
+
+// A path that holds a character strconv.IsPrint rejects is quoted in
+// every record, so no record is cut in two by a reader that splits on
+// Unicode line breaks (the step 2 review, T2).
+func TestCheckCLITSVOddPath(t *testing.T) {
+	dir, _ := checkEnv(t)
+	p := filepath.Join(dir, "a\u2028b")
+	os.WriteFile(p, []byte("x\n"), 0o644)
+	r := sc(t, "check", "--tsv", p)
+	want := "file\t" + strconv.Quote(p) + "\tno-checker\t-\nnote\t" + strconv.Quote(p) + "\tno checker reads this file\n"
+	if r.code != 0 || r.stdout != want || strings.Contains(r.stdout, "\u2028") {
+		t.Errorf("got %+v, want stdout %q", r, want)
+	}
+}
+
+// fullWriter fails every write, as a full disk or a closed pipe does.
+type fullWriter struct{}
+
+func (fullWriter) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
+
+// Records that cannot be written are an error, exit 1, whatever the
+// findings would make it.
+func TestCheckCLITSVWriteError(t *testing.T) {
+	_, fstab := checkEnv(t)
+	os.WriteFile(fstab, []byte(badFstab), 0o644)
+	var stderr strings.Builder
+	if code := run([]string{"check", "--tsv", fstab}, fullWriter{}, &stderr); code != 1 || !strings.Contains(stderr.String(), "no space left on device") {
+		t.Errorf("exit %d, stderr %q", code, stderr.String())
+	}
+}
+
+// In a secret file KEY holds nothing of a secret value (the step 2 review,
+// T1): the same whatever the password on the line, so no word list finds
+// it, while the rest of the line still tells two lines apart. /etc/fstab
+// is a secret file: CIFS lines carry passwords. --show-secrets changes
+// nothing.
+func TestCheckCLITSVSecretKey(t *testing.T) {
+	if secretFile("/etc/fstab") == notSecret {
+		t.Fatal("/etc/fstab is no longer a secret file: this test needs another")
+	}
+	t.Setenv("SC_HOME", filepath.Join(t.TempDir(), "home"))
+	g, err := check.ParseGraph("check fstab /etc/fstab\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := t.TempDir()
+	testHookChecks = func(c *check.Checks) { c.Graph, c.Run.Dirs = g, []string{empty} }
+	t.Cleanup(func() { testHookChecks = nil })
+	cand := filepath.Join(t.TempDir(), "fstab")
+	key := func(user, password string) string {
+		t.Helper()
+		// Its second line has two fields: fstab-fields, keyed by the line.
+		data := "//srv/share /mnt/s cifs\n  username=" + user + ",password=" + password + " 0\n"
+		os.WriteFile(cand, []byte(data), 0o644)
+		r := sc(t, "check", "--tsv", "--as", "/etc/fstab", cand)
+		for _, l := range strings.Split(r.stdout, "\n") {
+			if f := strings.Split(l, "\t"); len(f) == 7 && f[1] == "fstab-fields" && f[4] == "2" {
+				if f[5] == tsvKey(check.LineKey([]byte(data), 2)) || strings.Contains(r.stdout, password) {
+					t.Errorf("KEY %s is the line's own: %q", f[5], r.stdout)
+				}
+				return f[5]
+			}
+		}
+		t.Fatalf("no fstab-fields finding on line 2: %+v", r)
+		return ""
+	}
+	bob := key("bob", "hunter22")
+	if k := key("bob", "letmein"); k != bob {
+		t.Errorf("KEY %s with one password, %s with another", bob, k)
+	}
+	if k := key("amy", "hunter22"); k == bob {
+		t.Errorf("KEY %s for two lines that differ outside the password", k)
+	}
+
+	old := geteuid
+	geteuid = func() int { return 0 }
+	t.Cleanup(func() { geteuid = old })
+	a := sc(t, "check", "--tsv", "--as", "/etc/fstab", cand)
+	if b := sc(t, "check", "--tsv", "--show-secrets", "--as", "/etc/fstab", cand); a != b {
+		t.Errorf("--show-secrets changed --tsv:\n%+v\n%+v", a, b)
+	}
+}
+
+// hideKeys, for the kinds of key a checker makes in a secret file: a line's
+// own key followed by a validator's message (netplan-invalid), and a
+// validator's line that quotes a value (fstab-verify). In a file that is
+// not secret, every key is left as the checker made it.
+func TestHideKeys(t *testing.T) {
+	const p = "/etc/netplan/60-wifi.yaml"
+	if secretFile(p) == notSecret {
+		t.Fatalf("%s is no longer a secret file: this test needs another", p)
+	}
+	keys := func(path, password string) []string {
+		data := []byte("network:\n  wifis:\n    wlan0:\n      access-points:\n        home:\n          password: " + password + "\n")
+		got := hideKeys(path, data, []check.Finding{
+			{Line: 6, Key: check.LineKey(data, 6) + " Error in network definition: expected scalar"},
+			{Line: 6, Key: "[E] password=" + password + " was refused"},
+			{Key: "no admin"},
+			{},
+		})
+		for _, k := range got {
+			if path == p && strings.Contains(k, password) {
+				t.Errorf("a key holds the password: %q", got)
+			}
+		}
+		return got
+	}
+	a, b := keys(p, "hunter22"), keys(p, "letmein1")
+	if strings.Join(a, "|") != strings.Join(b, "|") || a[2] != "no admin" || a[3] != "" {
+		t.Errorf("keys %q and %q", a, b)
+	}
+	if !strings.HasPrefix(a[0], "          password: <hidden> Error in") {
+		t.Errorf("the line's key is not the line as sc cat shows it: %q", a[0])
+	}
+	plain := "/etc/sc-not-secret.yaml"
+	if got := keys(plain, "hunter22"); !strings.Contains(got[1], "hunter22") || strings.Contains(got[0], "password") {
+		t.Errorf("a file that is not secret: %q", got)
+	}
+}
+
+// A --tsv field never holds a tab or a newline, and a reader unquotes it
+// exactly when it starts with a double quote.
+func TestTSVField(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain text":   "plain text",
+		"a\tb":         `"a\tb"`,
+		"a\nb":         `"a\nb"`,
+		`"quoted" end`: `"\"quoted\" end"`,
+		`mid "quote"`:  `mid "quote"`,
+		"bad \xff":     `"bad \xff"`,
+		"":             "",
+		// Printable but not ASCII: as is. What strconv.IsPrint rejects is
+		// quoted, a line break to Python's splitlines (U+2028, U+2029) or
+		// an invisible or bidi character among it (the step 2 review, T2).
+		"naïve":    "naïve",
+		"a\u2028b": `"a\u2028b"`,
+		"a\u2029b": `"a\u2029b"`,
+		"a\u0085b": `"a\u0085b"`,
+		"a\u202eb": `"a\u202eb"`,
+		"a\u200bb": `"a\u200bb"`,
+		"\ufeffa":  `"\ufeffa"`,
+		"a\u00a0b": `"a\u00a0b"`,
+	} {
+		got := tsvField(in)
+		if got != want {
+			t.Errorf("tsvField(%q) = %q, want %q", in, got, want)
+		}
+		if strings.HasPrefix(got, `"`) {
+			if back, err := strconv.Unquote(got); err != nil || back != in {
+				t.Errorf("tsvField(%q) = %q does not unquote back: %q, %v", in, got, back, err)
+			}
+		}
+	}
+	if tsvKey("") != "-" || tsvKey("a") != tsvKey("a") || tsvKey("a") == tsvKey("b") || len(tsvKey("a")) != 16 {
+		t.Errorf("tsvKey: %q %q", tsvKey("a"), tsvKey("b"))
 	}
 }
 

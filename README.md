@@ -243,6 +243,7 @@ file rows.
 sudo ./bin/sc check 2c6901                 # a saved version (sc log lists them)
 ./bin/sc check --as /etc/fstab new.fstab   # a file you are about to copy there
 ./bin/sc check -v /etc/fstab               # with each rule's explanation and the validators' own words
+./bin/sc check --tsv /etc/fstab            # tab-separated records for a script (M6): findings, notes, each file's state
 sudo ./bin/sc edit /etc/fstab              # edit a copy, checked before it is saved
 ./bin/sc scope /etc/fstab                  # recorded? tier? checker? applied when?
 ```

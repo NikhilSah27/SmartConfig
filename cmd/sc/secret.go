@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -108,4 +109,42 @@ func hideSaid(p string, data []byte, fs []check.Finding, said []string) {
 	for i := range said {
 		said[i] = redact.Line(said[i], vals, redact.Plain)
 	}
+}
+
+// hideKeys returns the key of each of fs as sc check --tsv hashes it: as
+// the checker made it, but in a secret file (p, whose content data is
+// what was checked) with no secret value in it. There a key may be the
+// hash of a line that holds one, or a validator's line that quotes one,
+// and a hash of either is guessed back with a word list (the step 2
+// review, T1). So a line's own key at the front of a key gives way to the
+// line as sc cat shows it, and the values in the rest are hidden as -v
+// hides them. Two lines that differ only in a secret value then get the
+// same key. --show-secrets changes nothing: a key is for a script.
+func hideKeys(p string, data []byte, fs []check.Finding) []string {
+	keys := make([]string, len(fs))
+	for i, f := range fs {
+		keys[i] = f.Key
+	}
+	k := secretFile(p)
+	if k == notSecret || len(fs) == 0 {
+		return keys
+	}
+	var shown []byte
+	if k == secretWhole {
+		shown, _ = redact.Whole(data, redact.Plain)
+	} else {
+		shown, _ = redact.File(p, data, redact.Plain)
+	}
+	lines := strings.Split(string(shown), "\n") // as lineKey splits data: line for line
+	vals := redact.Values(p, data, k == secretWhole)
+	for i, f := range fs {
+		// Apart: hiding the two as one, a value at the end of the line
+		// (YAML's "password: x") would take the validator's words with it.
+		line, rest := "", f.Key
+		if lk := check.LineKey(data, f.Line); lk != "" && strings.HasPrefix(rest, lk) && f.Line <= len(lines) {
+			line, rest = lines[f.Line-1], rest[len(lk):]
+		}
+		keys[i] = line + redact.Line(rest, vals, redact.Plain)
+	}
+	return keys
 }

@@ -21,6 +21,11 @@ func lineKey(data []byte, n int) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// LineKey is lineKey. A checker's key that holds one begins with it, for
+// the finding's own line: sc check --tsv takes it off a key in a secret
+// file, to put the line with its secret values hidden in its place.
+func LineKey(data []byte, n int) string { return lineKey(data, n) }
+
 // Severity says how bad a finding is (plan 5.1).
 type Severity int
 
@@ -51,7 +56,12 @@ type Finding struct {
 	Text     string   // one sentence of ours; never a secret
 	Raw      string   // the validator's own lines; never logged by scd
 	// Key tells apart two findings with the same rule, severity and text
-	// (two lines that are not fstab lines). It is never shown or logged.
+	// (two lines that are not fstab lines). It is never shown or logged:
+	// it may be a validator's own line, as Raw is, or a hash of a line,
+	// and a bare hash of a line that holds a secret value can be guessed
+	// back. sc check --tsv prints a hash of it, made in a secret file from
+	// the line and the validator's words with their secret values hidden,
+	// so a script can compare two checks as Added does.
 	Key string
 }
 
