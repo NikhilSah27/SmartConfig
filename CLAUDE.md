@@ -28,6 +28,12 @@ what is next.
 - Every feature has a test. go test ./..., go vet ./... and gofmt are clean
   before a task is called done.
 - Small commits, one logical change each, clear messages.
+- During longer tasks, share progress with the owner as findings, test results
+  and next actions become clear.
+- For each change, append what changed, why, how, the exact tests run and their
+  results or gaps to docs/CHANGE_AND_TEST_LOG.md. Test each functionality
+  change before calling it done. Extend existing tests or add a focused test
+  script when needed.
 - After every step, update docs/WORKLOG.md and push to GitHub.
 
 ## Layout

@@ -782,6 +782,11 @@ changed while they run, so the nights they take are planned.
 | 15 | E | docs (`eval/README.md`, README, MILESTONES); the final review | |
 | 16 | E | the sign-off runs (section 11); tag `m6` | |
 
+Step 5 was signed off on 2026-11-30. The owner accepted recorded
+access-loss observations and a harmless exposure marker alongside live
+service and recovery checks. The [change and test log](CHANGE_AND_TEST_LOG.md)
+records the measurements and review findings.
+
 Reviews: one reviewer at the end of each of chunks A to D. A multi-agent
 final review before the tag, which I ask you about first (question 8).
 

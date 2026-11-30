@@ -44,9 +44,10 @@ after every step. For the full history, decisions and recovery guide see
   reviewed.** The handoff, now history: `~/smartconfig-work/M5FU-RESUME.md`.
 - **M6 is under way.** All 13 initial commits are on main. Step 2 adds
   `sc check --tsv` for the evaluation runner. Step 4 adds authenticated guest setup and
-  read-only boot evidence. Step 5 is in progress. Its recorded effect assessor, service-journal
-  comparison and post-repair health check passed on a fresh UEFI guest. The live incident results and
-  accuracy report are still outstanding.
+  read-only boot evidence. Step 5 is complete. The owner accepted the
+  access-loss transcripts and harmless exposure fixture alongside the live
+  UEFI service tests. Step 6 is next. The live catalogue and accuracy report
+  are outstanding. See the [change and test log](CHANGE_AND_TEST_LOG.md).
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
   an exception to the one-binary and dependency rules.
@@ -3780,3 +3781,9 @@ Sign-off on that coverage for security-sensitive cases is pending.
 
 The build, formatting, vet, Go suite, race detector and M1 compatibility
 check passed locally. All 516 Python lab tests passed.
+
+### 2026-11-30 — Step 5 coverage accepted
+
+The owner accepted the coverage described above and requested a project-wide
+review before step 6. The [change and test log](CHANGE_AND_TEST_LOG.md)
+records the sign-off, review findings and verification history.

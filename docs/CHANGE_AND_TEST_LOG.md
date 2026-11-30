@@ -1,0 +1,146 @@
+# SmartConfig change and test log
+
+Append dated entries in chronological order. Each entry records the reason for
+the work, the files or commands involved, how the change was made, the tests
+actually run and their results, and any remaining gaps. Distinguish fresh
+runs from earlier evidence. Add a new entry when correcting an earlier one.
+The [worklog](WORKLOG.md) tracks milestone status and earlier project history.
+
+## 2026-11-30 — M6 step 5 signed off
+
+The owner accepted recorded observations for admin access loss and a harmless
+marker for exposure. Ordinary configuration and recovery checks ran on live
+UEFI guests. Step 5 closes on that basis. Steps 0–5 and 9 are complete.
+
+| Change already on main | How it works | Recorded test evidence |
+| --- | --- | --- |
+| Step 2, `bf7dfb7` | `sc check --tsv` emits file, finding and note records and redacts secret-bearing input. | Go suite, race detector and migrated M1 store compatibility. [CI](https://github.com/NikhilSah27/SmartConfig/actions/runs/46498248943) |
+| Step 4, `f0e13fe` | `lab/vm.py` sets up the disposable owner account. `lab/boot_evidence.py` reads one stopped boot's serial interval and persisted system-manager journal. | Fresh UEFI control and rescue transition, plus archived BIOS and UEFI mount failures compared with their healthy controls. Disk hashes matched after inspection. 495 lab tests passed. [CI](https://github.com/NikhilSah27/SmartConfig/actions/runs/46507724959) |
+| Step 5 health check, `680f889` | `lab/health.py` compares owner SSH, sudo and newly failed units with the control. | A temporary service failed in a live guest. The check identified it and returned healthy after recovery. 501 lab tests passed. [CI](https://github.com/NikhilSah27/SmartConfig/actions/runs/46513033763) |
+| Step 5 effect assessment, `f54f80c` | `lab/consumer_journal.py` compares service messages. `lab/effect.py` checks the transcript, incident hash and boot IDs before classifying the effect. | A benign live fixture read the requested value and logged one warning. The outcome was `changed`, and the repair passed. The private marker fixture measured unreadable and readable states. Access-loss classifications used transcripts. 516 lab tests passed. [CI](https://github.com/NikhilSah27/SmartConfig/actions/runs/46520007872) |
+
+Local integration command at step 5 sign-off: `make build fmt vet test race lab-test m1-compat`.
+The private lab summaries use the prefixes `step5-effect-live`, `step5-health-live`,
+`step5-marker` and `step5-observer-checks` under `~/smartconfig-work/m6/logs/`.
+
+## 2026-11-30 — Project review after step 5
+
+Reviewed the milestone sequence, traced the main CLI, daemon, rescue, package
+and evaluation paths, and checked the supporting tests. The product remains
+aligned with its purpose on Ubuntu 24.04. M1–M5 have release tags. The M6
+catalogue loaded 83 entries across 14 consumers, including 15 designated
+harmless controls. The full evaluation has yet to measure checker accuracy.
+
+| Project promise | Implementation and verification |
+| --- | --- |
+| Recover a previous configuration | The [store](../internal/store/store.go) captures revisions and [restore](../internal/store/restore.go) preserves the pre-restore state. The new [temporary-store smoke test](../scripts/smoke-store.sh) invokes the built CLI to snapshot, change, diff and restore a file, then verifies its bytes, mode and history. |
+| Record edits from other tools | The [watcher](../internal/watch/watcher.go) processes notifications and rescans. The Go suite includes [overflow and rescan tests](../internal/watch/limits_test.go). |
+| Warn before saving a risky edit | [sc edit](../cmd/sc/edit.go) checks the original and proposed contents and uses [added findings](../internal/check/check.go) to decide whether to ask before saving. The [CLI tests](../cmd/sc/edit_test.go) exercise a blocker, an existing finding and a concurrently changed file. |
+| Explain recovery after a failed boot | The boot units record startup and health. [sc status](../cmd/sc/status.go) and the [boot ledger](../internal/boot/boot.go) relate changes to the last healthy boot. The BIOS and UEFI mount-failure comparisons in the step 4 entry are archived evidence. The M5 package upgrade and rescue sign-offs remain historical runs. |
+| Distribute a usable binary | The [package builder](../scripts/build-deb.sh) stages the CLI, units and package lifecycle scripts. CI checks a static binary and inspects the Debian package. |
+| Measure what SmartConfig catches | [The effect assessor](../lab/effect.py) reads observations, [the oracle](../lab/oracle.py) derives labels, and [the scorer](../lab/score.py) compares those labels with checker results. The shipped CLI does not depend on the Python evaluation lab. |
+
+### Defects reproduced and corrected
+
+- A suspected harmful change can have a measured outcome of `same`. The
+  scorer crashed with `KeyError: 'none'` on that valid label. It now lists
+  such cases and their findings separately and keeps them out of the
+  harmful catch-rate denominators.
+- The false-alarm report could say the goal held with zero measured
+  controls, or count a designated harmless control that actually changed
+  the guest. The scorer now requires the control's measured outcome to
+  be `same` and requires finding-surface evidence. A measured violation
+  fails the goal. Incomplete controls otherwise make it inconclusive.
+- Boot identity alone allowed an effect transcript to reuse the control's
+  service records. The comparator now checks journal monotonic timestamps
+  across the selected unit's records. When both exports belong to one
+  boot, the effect assessor requires the last control record to precede
+  the first observed record. Older same-boot reports need regeneration.
+  A self-comparison remains usable as a calibration check.
+
+### Remaining integration work
+
+The boot assessor in step 6, the labelled catalogue run and the sc-side
+runner are still ahead. The planned `make eval`, frozen labels and baseline
+report are absent at this checkpoint. One concrete requirement for the
+runner is to supply the actual guest's image, recipe and profile to
+`oracle.stale`. The scorer currently takes those values from the labels
+themselves, so calling the scorer alone cannot verify a match to the run.
+The journal comparison also depends on the collector selecting the relevant
+services. Its timestamps establish the ordering of the records supplied.
+The live fixture exercises one service. These limits matter when interpreting
+a later score.
+
+### Tests and repeatability
+
+From the repository root, `python3 -m unittest discover -s lab -p test_score.py`
+first reproduced three failures, then passed all 12 scorer tests after the
+fix. The two new journal/effect regression tests first failed on reused or
+unverified records. After the fix, `PYTHONPATH=lab python3 -m unittest
+test_consumer_journal test_effect test_score` passed all 28 tests.
+`make build` followed by `./scripts/smoke-store.sh` passed as the regular
+user with a fresh temporary `SC_HOME`. CI now runs this script after the
+static build. The [repository instructions](../CLAUDE.md) require a test
+for each functionality change and a new entry here for subsequent work.
+
+The current false-alarm table covers the finding surfaces present in the
+catalogue results. The eventual evaluation driver must distinguish an
+inapplicable surface from a missing measurement and include neutral mutant
+results before claiming the milestone-wide false-alarm goal.
+
+### Watcher timing discovered during the full suite
+
+The first full race-detector run failed `TestAptChangeJustBeforeEnd` after
+the ordinary Go suite and 521 Python tests passed. The watcher saved the
+file with origin `auto`. Inspection of `markLocked` in
+[watcher.go](../internal/watch/watcher.go) and the apt hook showed that
+origin is sampled when the reader handles the event. The old test assumed
+the reader had done so after a 20 ms sleep.
+
+The boundary tests now wait until the reader has registered a directory
+watch queued after the file events. A separate regression holds the
+watcher mutex across the fixture write and marker removal to exercise
+late delivery deterministically. The [README](../README.md) now documents
+the attribution limit. This change addresses the test timing and the
+documentation. A heavily delayed reader can still save an apt edit as
+`auto`. Exact writer attribution would require additional evidence.
+
+The first fresh UEFI control for this review entered emergency mode with
+timeouts for the BOOT and UEFI labelled devices before owner SSH became
+ready. The fixture never ran. The attempt is recorded as inconclusive in
+`~/smartconfig-work/m6/logs/step5-project-review-live.log`.
+
+Local verification after the review changes:
+
+| Command | What it tested and what happened |
+| --- | --- |
+| `make fmt vet build` and `go test -count=1 ./...` | Formatting, static analysis, the production build and fresh regular-user tests of all Go packages passed. |
+| `make lab-test` | All 521 Python lab tests and the guest shell syntax checks passed. |
+| `CGO_ENABLED=1 go test -race -run '^TestApt(ChangeJustBeforeEnd\|DirMovedJustBeforeEnd\|EditJustBeforeBegin\|LatestEventWins)$' -count=10 ./internal/watch` | Each of the four timing cases passed ten runs after the test synchronization change. |
+| `make fmt vet race m1-compat deb` | The full race suite passed on recheck, including the delayed-delivery regression. The M1 binary read the migrated store and the Debian package built. |
+| `file bin/sc` and `./scripts/smoke-store.sh` | The CLI was statically linked. The temporary store round trip passed again on the package build. |
+
+Code commits were `1018a2a` (scores), `1e9ac61` (journal ordering),
+`61b7a16` (watcher tests) and `655d434` (CLI smoke test and CI).
+The local transcripts use the prefix `step5-project-review-` under
+`~/smartconfig-work/m6/logs/`.
+
+GitHub CI passed on the code revision `655d434`, including fresh Go tests
+as the regular user and root, race detection, the static build, the new
+temporary-store smoke test and the package check. [CI run 46530614206](https://github.com/NikhilSah27/SmartConfig/actions/runs/46530614206).
+
+The second fresh UEFI guest also encountered device timeouts and briefly
+entered emergency mode, then recovered and authenticated. Its post-login
+control, disjoint service-journal comparison and post-repair health check
+all passed. The classifier found one new service warning while the file
+expectation passed. Use this as live service/recovery evidence only. The
+boot had already shown a fault. The replay command was
+`PYTHONPATH=lab python3 ~/smartconfig-work/m6/scratch/tools/step5-effect-smoke.py`
+from the repository root. The summary is in `step5-project-review-live-retry.log`.
+
+A separate read-only replay used 11 real `systemd-journald.service`
+records from archived UEFI run `20261008T005327Z-uefi-526f14b`. Splitting
+the records in time produced `ordered_same_boot=true`. Reusing the control
+record for both sides produced `false`. Command:
+`PYTHONPATH=lab python3 ~/smartconfig-work/m6/scratch/tools/step5-review-journal-replay.py`.
+The summary is in `step5-project-review-replay.log`.
