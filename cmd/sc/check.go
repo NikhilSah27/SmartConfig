@@ -259,14 +259,13 @@ func runTargets(cmd *cobra.Command, c *check.Checks, targets []checkTarget, unre
 	checked, partial := 0, 0 // partial: a validator was cut short (its note says so)
 	unchecked := len(unread)
 	notes := append([]checkNote(nil), unread...)
-	for _, n := range unread {
-		recs = append(recs, []string{"file", n.path, "unchecked", "-"}, []string{"note", n.path, n.text})
+	bad := false
+	if o.tsv {
+		for _, n := range unread {
+			recs = append(recs, []string{"file", n.path, "unchecked", "-"}, []string{"note", n.path, n.text})
+		}
 	}
 	for _, t := range targets {
-		id := t.id
-		if id == "" {
-			id = "-"
-		}
 		var rep check.Report
 		var err error
 		switch {
@@ -280,13 +279,11 @@ func runTargets(cmd *cobra.Command, c *check.Checks, targets []checkTarget, unre
 		if err != nil {
 			return err
 		}
-		if rep.Checker == "" {
-			notes = append(notes, checkNote{t.label, t.path, "no checker reads this file"})
-			recs = append(recs, []string{"file", t.path, "no-checker", id}, []string{"note", t.path, "no checker reads this file"})
-			continue
-		}
 		state := "checked"
 		switch {
+		case rep.Checker == "":
+			state = "no-checker"
+			rep.Notes = append(rep.Notes, "no checker reads this file")
 		case rep.Unchecked:
 			unchecked++ // its note says why (review of chunk F, B6)
 			state = "unchecked"
@@ -297,20 +294,32 @@ func runTargets(cmd *cobra.Command, c *check.Checks, targets []checkTarget, unre
 		default:
 			checked++
 		}
-		recs = append(recs, []string{"file", t.path, state, id})
-		keys := hideKeys(t.path, t.data, rep.Findings)
-		hideSaid(t.path, t.data, rep.Findings, rep.Said)
-		for i, f := range rep.Findings {
-			rows = append(rows, findingRow{t.label, f})
-			line := "-"
-			if f.Line > 0 {
-				line = strconv.Itoa(f.Line)
+		if o.tsv {
+			id := t.id
+			if id == "" {
+				id = "-"
 			}
-			recs = append(recs, []string{"finding", f.Rule, f.Severity.String(), t.path, line, tsvKey(keys[i]), f.Text})
+			recs = append(recs, []string{"file", t.path, state, id})
+			keys := hideKeys(t.path, t.data, rep.Findings)
+			for i, f := range rep.Findings {
+				line := "-"
+				if f.Line > 0 {
+					line = strconv.Itoa(f.Line)
+				}
+				recs = append(recs, []string{"finding", f.Rule, f.Severity.String(), t.path, line, tsvKey(keys[i]), f.Text})
+				bad = bad || f.Severity >= check.Error
+			}
+			for _, n := range rep.Notes {
+				recs = append(recs, []string{"note", t.path, n})
+			}
+			continue
+		}
+		hideSaid(t.path, t.data, rep.Findings, rep.Said)
+		for _, f := range rep.Findings {
+			rows = append(rows, findingRow{t.label, f})
 		}
 		for _, n := range rep.Notes {
-			notes = append(notes, checkNote{t.label, t.path, n}) // a note may name a file or carry a path (B7)
-			recs = append(recs, []string{"note", t.path, n})
+			notes = append(notes, checkNote{t.label, t.path, n})
 		}
 		for _, s := range rep.Said {
 			said = append(said, show(t.label)+": "+show(s))
@@ -331,10 +340,6 @@ func runTargets(cmd *cobra.Command, c *check.Checks, targets []checkTarget, unre
 		notChecked = fmt.Errorf("%s (see the notes)", strings.Join(why, ", "))
 	}
 	if o.tsv {
-		bad := false
-		for _, r := range rows {
-			bad = bad || r.f.Severity >= check.Error
-		}
 		if err := printTSV(out, recs); err != nil {
 			return err
 		}

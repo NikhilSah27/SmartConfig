@@ -138,6 +138,9 @@ func hideKeys(p string, data []byte, fs []check.Finding) []string {
 	lines := strings.Split(string(shown), "\n") // as lineKey splits data: line for line
 	vals := redact.Values(p, data, k == secretWhole)
 	for i, f := range fs {
+		if f.Key == "" {
+			continue
+		}
 		// Apart: hiding the two as one, a value at the end of the line
 		// (YAML's "password: x") would take the validator's words with it.
 		line, rest := "", f.Key
