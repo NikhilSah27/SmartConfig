@@ -1455,6 +1455,15 @@ class TestVm(unittest.TestCase):
                 self.assertEqual(pflash, [])
                 self.assertEqual(args[args.index("-vga") + 1], "std")
 
+    def test_snapshot_drive_names_and_vars_format(self):
+        for name, snapshot in (("VARS.fd", False), ("VARS.qcow2", True)):
+            args = vm.qemu_args(vm.load_conf(), "uefi", 2299, "sclab-test", "disk.qcow2", name)
+            drives = [args[i + 1] for i, arg in enumerate(args) if arg == "-drive"]
+            self.assertIn("readonly=on", drives[0])
+            self.assertIn("format=qcow2" if snapshot else "format=raw", drives[1])
+            self.assertEqual("node-name=sc-vars" in drives[1], snapshot)
+            self.assertEqual("node-name=sc-disk" in drives[2], snapshot)
+
     def test_ref_hash_is_stable(self):
         parts = (SHA, b"#cloud-config\n", b"instance-id: sclab-@H12@\n", b"GRUB_TIMEOUT=0\n", KEY, "1")
         h = vm.ref_hash(*parts)

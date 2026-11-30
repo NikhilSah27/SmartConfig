@@ -350,3 +350,53 @@ Exit 0 means the reader assigned an effect outcome, including outcomes
 such as `rejected`. Exit 2 means inconclusive or invalid input. Keep
 recorded probe output in the private lab evidence. The reader prints
 classification reasons and diagnostic fingerprints.
+
+### Replaying one boot incident
+
+Use `python3 lab/boot_assess.py reboot BOOT_ID` to request one normal reboot
+of the active installed-server guest. Supply the disposable owner's password
+on stdin or at the prompt. Capture the pre-reboot ID with `health.py`.
+Confirm the reset from the lab marks or a different authenticated guest boot
+ID before selecting the serial interval. A lost SSH reply leaves the request
+unconfirmed. Check which boot is running before issuing another request.
+
+`python3 lab/boot_assess.py replay INCIDENT.json RECORDING.json` prints
+the observed boot endpoint, the supporting attempt intervals and the
+boot-phase outcome. Exit 2 means the outcome is inconclusive. A login or
+a boot-specific multi-user target transition establishes the endpoint
+`up`. The functional probes determine what worked after that boot.
+An earlier emergency can still be decisive after the guest recovers.
+
+The recording is a JSON object with these fields.
+
+| Field | What to record |
+| --- | --- |
+| `incident_hash` | The incident's content hash when recording began. |
+| `cause` | A literal identifier from the incident's path or edit, e.g. the missing device label. Use the distinctive visible part of a UUID if systemd shortened it on the console. Use an empty string for a normal boot without a causal diagnostic. |
+| `trials` | One or two objects with `mode` (`bios` or `uefi`), the `incident_hash` recorded for that trial, and `control` and `attempt` evidence. Include guest `facts` if the edit uses placeholders. |
+
+For each trial, take both evidence objects from `boot_evidence.py` with
+half-open serial offsets from the run's reset marks. The control is an
+unchanged, earlier boot of that overlay. Supply its independently observed,
+authenticated boot ID. Attach its `health.py` result as `control.health`
+when available. Add a `retry` field to **each** evidence object with the
+lab's recorded retry signature, or JSON `null` for an attempt that finished
+without one. Retain the original run ledger and retry evidence with the
+recording. Two attempts that share a boot ID or an overlapping interval
+cannot establish a blocking outcome. Early failures without IDs require
+separate run directories for the two trials.
+
+For a guest that reached userspace, attach the post-reboot take-effect
+transcript described above as `trial.measurements`. Both health snapshots
+and the journal comparison must match that trial's boots. For an access
+refusal, include the recorded consumer journal row as `trial.refusal`
+with `_BOOT_ID`, `_SYSTEMD_UNIT` and `MESSAGE`. Its message must name the
+incident identifier and match a new diagnostic fingerprint for the same
+unit. The assessor derives the repeat count and attribution from the
+evidence. Keep the original transcripts private. The replay writes no
+catalogue labels.
+
+Run `python3 lab/smoke_boot_snapshot.py` to try QMP snapshot save and
+load on a temporary UEFI VM with a blank disk, qcow2 variable storage
+and 128 MiB RAM. The probe checks the snapshot tag on both writable
+images after QEMU exits.

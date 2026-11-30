@@ -1108,13 +1108,18 @@ def qemu_args(conf, mode, ssh_port, name, disk, vars_path=None, seed_url=None):
         raise LabError("mode must be uefi or bios, not %r" % mode)
     a = [conf["QEMU"], "-name", name, "-machine", "q35", "-accel", "tcg",
          "-smp", str(conf.int("SMP")), "-m", str(conf.int("MEM")), "-S"]
+    disk_opts = "if=virtio,format=qcow2"
     if mode == "uefi":
         if not vars_path:
             raise LabError("uefi needs a VARS file")
+        vars_opts = "if=pflash,format=raw,unit=1"
+        if os.fspath(vars_path).endswith(".qcow2"):
+            vars_opts = "if=pflash,format=qcow2,unit=1,node-name=sc-vars"
+            disk_opts += ",node-name=sc-disk"
         a += ["-drive", "if=pflash,format=raw,unit=0,readonly=on,file=" + _qemu_opt(conf["OVMF_CODE"]),
-              "-drive", "if=pflash,format=raw,unit=1,file=" + _qemu_opt(vars_path)]
+              "-drive", vars_opts + ",file=" + _qemu_opt(vars_path)]
     a += ["-display", "none", "-vga", "none" if mode == "uefi" else "std"]
-    a += ["-drive", "if=virtio,format=qcow2,file=" + _qemu_opt(disk),
+    a += ["-drive", disk_opts + ",file=" + _qemu_opt(disk),
           "-device", "virtio-rng-pci",
           "-nic", "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:%d-:22" % int(ssh_port),
           "-chardev", "socket,id=ser0,path=serial.sock,server=on,wait=off",

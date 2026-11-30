@@ -144,3 +144,31 @@ the records in time produced `ordered_same_boot=true`. Reusing the control
 record for both sides produced `false`. Command:
 `PYTHONPATH=lab python3 ~/smartconfig-work/m6/scratch/tools/step5-review-journal-replay.py`.
 The summary is in `step5-project-review-replay.log`.
+
+## 2026-11-30 — M6 step 6 boot assessment
+
+Added `lab/boot_assess.py` to replay an incident against the console and
+boot-specific PID 1 journal collected in step 4. It compares each trial
+with its unchanged control. A blocking boot outcome needs a diagnostic
+naming the edit and two independent observations of the same kind.
+Reaching multi-user mode with no getty prompt is sufficient to establish
+a userspace endpoint. The post-reboot functional outcome uses step 5's
+measurements. A reported SSH-only refusal requires two independent trials
+and a new consumer diagnostic attributed to each boot. The recording
+format and commands are in [the lab guide](../lab/README.md#replaying-one-boot-incident).
+
+The tests in `lab/test_boot_assess.py` exercise real saved consoles,
+target transitions, mixed or overlapping trials, stale incident versions,
+matching and mismatched consumer messages, QMP job errors and reboot
+acknowledgments. The VM argument test in `lab/test_lab.py` also checks
+raw and qcow2 firmware-variable images. The snapshot probe uses named
+writable nodes when the vars copy is qcow2.
+
+| Check | Evidence |
+| --- | --- |
+| `PYTHONPATH=lab python3 -m unittest test_boot_assess` | All 25 focused tests passed. During development these caught missing case-hash validation, inconsistent GRUB and panic evidence and a device identifier that accidentally matched the prefix of another device. |
+| `PYTHONPATH=lab python3 ~/smartconfig-work/m6/scratch/tools/step6-archive-replay.py` | The normal CLI classified an archived M4 missing-disk case as emergency twice against separate controls. Both UEFI runs used revision `c7bc566`. Seven recorded retries covered a stall, slow-udev, two missed menus and three VGA gaps. A separate UEFI login recording had a host SSH banner timeout (exit 255). All eight retries were inconclusive. These are replay checks, independent of the M6 catalogue labels. |
+| `python3 lab/smoke_boot_snapshot.py` | QMP `snapshot-save` and `snapshot-load` jobs concluded successfully in a running 128 MiB UEFI firmware VM. After QEMU exited, `qemu-img info` showed the same tag on the temporary qcow2 guest disk and firmware vars. The experiment used a blank disk. |
+| First BIOS reboot smoke | The guest entered emergency mode after a lab UEFI-device timeout, then recovered. A fresh SSH login, sudo and the failed-unit check all passed. Its serial evidence still classified the control as inconclusive. The initial immediate reboot implementation lost SSH with exit 255 before acknowledgment. The revised request uses a transient guest timer tied to the observed boot ID. |
+| Local integration | `make fmt vet build`, `CGO_ENABLED=0 go test -count=1 ./...`, `make race lab-test m1-compat deb`, `file bin/sc` and `./scripts/smoke-store.sh` all passed. All nine Go packages passed the regular suite. The race run passed, with eight unchanged packages served from Go's cache. All 547 Python lab tests passed, as did the shell syntax checks, M1 store compatibility, static build, Debian package build and temporary-store round trip. |
+| `PYTHONPATH=lab python3 ~/smartconfig-work/m6/scratch/tools/step6-target-replay.py` | A 128-byte early serial slice contained no login prompt. The 487 PID 1 records from the matching archived BIOS boot included the multi-user target transition. The result was `up`. This checks missing serial coverage on a real boot using a deliberately shortened serial recording. |
