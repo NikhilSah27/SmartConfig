@@ -46,9 +46,10 @@ after a failed boot.
 `.deb`, `smartconfig`, that installs, upgrades, removes and purges
 cleanly on Ubuntu 24.04 and takes over a hand install (see "Install").
 
-Next: milestone 6, an incident factory and eval set (its plan is being
-drafted), then milestone 7, a local model (`sc why`, opt-in), which is
-not planned yet. [MILESTONES.md](MILESTONES.md) lists both and the open
+**Milestone 6 is under way.** The incident catalogue and scorer are in
+the repository, and `sc check --tsv` provides machine-readable findings.
+The live evaluation is still ahead. See [the M6 plan](docs/M6_PLAN.md).
+Milestone 7 is a proposed opt-in local model (`sc why`). [MILESTONES.md](MILESTONES.md) lists both and the open
 work that no milestone owns yet.
 
 ## Build

@@ -16,7 +16,11 @@
 - [ ] M6 incident factory and eval set
 - [ ] M7 local model: sc why with llama.cpp, opt-in
 
-Current: M5 is done (tag `m5` on `8f91158`, 2026-10-09). Plan
+Current: **M6 is under way.** The first 13 commits and step 2
+(`sc check --tsv`) are integrated. The next lab step is step 4. See
+[the evaluation plan](docs/M6_PLAN.md).
+
+M5 is done (tag `m5` on `8f91158`, 2026-10-09). Plan
 [docs/M5_PLAN.md](docs/M5_PLAN.md): its questions ran on the
 recommended answers (dpkg-deb, `/usr/sbin`, the store kept on purge,
 the hand install moved aside, the name `smartconfig`, the command `sc`);
@@ -28,7 +32,7 @@ follow-up round (below) is **done** (2026-10-23): all nine steps built
 and reviewed, signed off on `9f017ab`; the dev VM runs its build.
 **"done" for the M6 session:** M6, built alongside in a clone
 (`~/smartconfig-work/m6/smartconfig`, plan draft 3), may now use the lab
-and land here. Next: M6. The review of 2026-10-09 also found work no milestone owns: "Open, with
+and land here. The review of 2026-10-09 also found work no milestone owns: "Open, with
 no milestone yet", at the end of this file. The M3 and M4 follow-ups
 below are done, all but M4's LUKS item (out, your call), and signed off
 on 2026-10-08 (the lab in both modes, accept-m2/m3/m4 as root, the

@@ -6,7 +6,7 @@ after every step. For the full history, decisions and recovery guide see
 
 ## Now
 
-**Where things stand (2026-10-23):**
+**Where things stand (2026-11-30):**
 - **M1 to M5 are done and tagged.** M5's tag `m5` is on `8f91158`.
 - **This VM runs the package,** `smartconfig` `0.5.99+git75…9f017ab`
   (the round's build). Its scd runs from `/usr/lib/systemd/system`,
@@ -42,11 +42,9 @@ after every step. For the full history, decisions and recovery guide see
   ([reviews/2026-10-16-m5-followups-chunk-l.md](reviews/2026-10-16-m5-followups-chunk-l.md);
   L1 high, all six fixed). **All nine steps of the round are built and
   reviewed.** The handoff, now history: `~/smartconfig-work/M5FU-RESUME.md`.
-- **Next: M6.** It was built alongside in its own clone
-  `~/smartconfig-work/m6/smartconfig` (your call, 2026-10-09; the plan,
-  draft 3, is `~/smartconfig-work/M6_PLAN.draft3.md`). Its session
-  stopped on 2026-10-13; a new one resumes from `m6/M6-RESUME.md`. Its
-  commits land here one at a time.
+- **M6 is under way.** All 13 initial commits are on main. Step 2 adds
+  `sc check --tsv` for the evaluation runner. The next lab work is step
+  4. The live incident results and accuracy report are still outstanding.
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
   an exception to the one-binary and dependency rules.
@@ -3692,3 +3690,18 @@ manifest and checksums), verified; recovery guide points to `sc-m1`.
     its clone `~/smartconfig-work/m6/tsv/smartconfig` and landed by it
     on main; step 4 (the root channel and the installed-server profile,
     `lab/` only) built by this session in `~/smartconfig-work/m6/smartconfig`.
+
+### 2026-11-30 — M6 step 2, machine-readable checker output
+
+Integrated the reviewed TSV implementation and its six review fixes
+from the M6 clone (`8f10a87`, `6dd987f`) together in `004995f`.
+Each file record identifies the checked version, followed by findings
+and notes. Secret-bearing inputs use redacted finding keys. The final
+integration review moved TSV preparation off the ordinary table path.
+The implemented format is in M6 plan question 5. See the
+[step 2 review](reviews/2026-10-23-m6-step2-tsv.md).
+
+The fresh Go suites passed as the regular user, under the race detector,
+and as root. The M1 binary also passed the migrated-store compatibility
+test. The integration log is
+`~/smartconfig-work/m6/logs/step2-integration-20261130.log`.

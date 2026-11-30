@@ -88,8 +88,8 @@ recommendations until you say otherwise.
 - **Misses and wrong severities**, within a cap. M6 fixes misses the
   oracle confirms (up to six rules) and the severities it shows to be
   wrong. Each one is your call, with the evidence. The rest are listed
-  with their reason. One sc bug is already known: scd misses a mode-only
-  change it has no cached check for (section 7).
+  with their reason. The M5 follow-up fixed scd's checks of mode-only changes.
+  The live evaluation will exercise that fix (section 7).
 - **Labels are frozen.** The truth does not depend on sc, so it is run
   once per version of the set and committed. Scoring a new sc build takes
   a few hours, not two or three nights. Whether M7 reuses this set is for M7's
@@ -645,17 +645,16 @@ change (section 3):
      the version before cannot be checked it logs every finding; sc edit
      and restore rows log nothing; link, deleted and digest rows are
      never checked;
-   - **a mode-only change** of a sudoers file is logged only if scd has a
-     cached check of that version (section 7). Until that is fixed, each
-     mode incident runs right after a restart of scd, so its result is
-     the same every time;
+   - exercise a mode-only change with scd already running. The watcher
+     compares the mode recorded in each version (section 7);
    - their absence is recorded after a wait.
 3. **sc check.** `sc check --tsv PATH`, on disk. Its findings minus the
    stock file's own findings (one `sc check --tsv` of the stock file per
    path, once) are what the change added. They are subtracted as
    `check.Added` does: by rule, severity, text and key
-   (`internal/check/check.go:65-85`), so `--tsv` prints the key (a hash
-   of the line, question 5).
+   (`internal/check/check.go`). Compare the printed fields including KEY.
+   In a secret file, findings that differ only in a hidden value share a
+   key. This keeps the comparison independent of that value.
 4. **sc restore.** sc restores the row from before the change, as
    `sc restore ID </dev/null`, then the health check must pass.
    - With the M5 follow-up round's step 3, sc restore checks the version
@@ -758,7 +757,7 @@ follow-up round checks it (its step 4).
 | `sshd-no-admin`: `AllowUsers`, `AllowGroups` or `DenyUsers` shut out every admin | H03 | `sshd -t` accepts the file |
 | `netplan-nic-missing`: a matched interface the machine does not have | N02 | at blocker when it is the only path to the network |
 | `sysctl-value`: a value of the wrong kind for its key | C01 | `sysctl --dry-run` writes nothing, so cannot see it |
-| scd's mode check (a bug) | a sudoers mode change | scd checks the version before a change with `Check`, which reads the mode on disk now (`internal/watch/checker.go:176-180`, `sudoers.go:174`), so before and after give the same `sudoers-mode` finding and `check.Added` drops it. Seen in a scratch run: a `chmod 0666` logged nothing on a fresh scd, and an error after a content change. Fix: check the version before with `CheckSaved`, or take its mode from its row |
+| scd's mode check | a sudoers mode change | Fixed in `2584d47`. `TestCheckModeOnlyChange` covers the comparison with the saved mode. Confirm it in the live evaluation. |
 | severities | G01, G05, G06 (`grub-default-syntax`), F05, P02, P05, D01 too high; H04, U03 too low; G08 once the M5 follow-up round checks `grub.d` (its step 4) with the same rule | your call, with the evidence |
 
 PAM gets no checker in M6. No check-only form has been proven for it, and
@@ -774,7 +773,8 @@ eval/                        the set: data, never shipped (not in the .deb)
   labels.json                the truth: id, content hash, image sha256, recipe, profile,
                              outcome, when, severity, evidence
   REPORT.md                  the latest score, copied in by the freeze step
-lab/incidents.py             applying changes, the oracles, the root channel, the sc-side run
+lab/incidents.py             incident format, change and undo scripts, probes
+lab/scside.py                planned driver for evaluating sc (step 8)
 lab/oracle.py                the outcome class, when and severity from what the oracle saw (4.3)
 lab/score.py                 the measures of 6.2 and the report
 lab/factory.py               the mutation operators, deterministic
@@ -805,7 +805,7 @@ changed while they run, so the nights they take are planned.
 |---|---|---|---|
 | 0 | - | this plan, as `docs/M6_PLAN.md` | |
 | 1 | A | the `eval/` format: loader, edits (`symlink`, `unlink` and `create` included), placeholders, `applies` (with `boot`), `expect` probes, the surfaces per kind of change, content hash | every edit on fixtures; bad files refused; the hash is stable |
-| 2 | A | `sc check --tsv`, on top of the M5 follow-up round's step 6 | columns (rule, severity, path, line, key, text), escaping (as `show()`), note records and the incomplete and unchecked flags, exit codes as today, no `Raw` or `Said` lines (so no secret leaks) |
+| 2 | A | `sc check --tsv`, on top of the M5 follow-up round's step 6 | columns (rule, severity, path, line, key, text), field escaping and file/note records (question 5), exit codes as today, no `Raw` or `Said` lines (so no secret leaks) |
 | 3 | A | the first catalogue (about 80) | all parse; ids are unique; the minimums of goal 1 |
 | 4 | B | the lab: an optional extra chardev in `Vm`, a log prefix for the `Mux`, the second port in `vm.py up` and `console`; the root shell unit (4.2) installed per run; the order and the server profile (4.1) | unit tests; one live run with `vm.py up`: the shell outlives emergency mode and both isolate paths; nothing is written to it before its sentinel (OVMF on COM2) |
 | 5 | B | the take-effect oracles, the `expect` probes, the journal against the control boot, and the health check (4.3) | fake guest transcripts for each class |
@@ -938,14 +938,15 @@ Each has a recommendation, and the plan assumes it.
 4. **The root channel:** a root shell on a second serial port, installed
    per run (no new package). The alternative is qemu-guest-agent.
    *Recommendation: the serial shell.*
-5. **`sc check --tsv`:** one line per finding with rule, severity, path,
-   line, key and our text, escaped as today's `show()`, plus a record for
-   each note and the incomplete and unchecked flags; never the
-   validator's raw lines. The table could be parsed for `sc check PATH`,
-   but it does not carry what the harness needs: the key, without which
-   "what the change added" differs from what sc edit and scd compute
-   when a line moves or repeats; and the notes, which say a check was
-   partial while sc still exits 0. *Recommendation: `--tsv`.*
+5. **`sc check --tsv` (implemented).** Each target starts with
+   `file PATH STATE ID`. ID is the saved snapshot ID or `-`. STATE is
+   `checked`, `incomplete`, `unchecked` or `no-checker`. Its findings
+   follow as `finding RULE SEVERITY PATH LINE KEY TEXT` and its notes as
+   `note PATH TEXT`. An absent line or key is `-`. Read the notes even
+   for a checked file. Fields are separated by tabs. A leading double
+   quote, a nonprintable character or invalid UTF-8 makes a field a
+   Go-quoted string. Compare the printed fields or decode Go string
+   literals. Findings use sc's own text and the table's exit codes.
 6. **Fixes in M6:**
    - up to six rules for misses the oracle confirms;
    - severity changes it shows, each your call, the first being whether
