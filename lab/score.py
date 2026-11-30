@@ -49,7 +49,7 @@ def score(incs, labels, results):
     unusable = oracle.stale(labels, incs, labels.get("image_sha256"), labels.get("provision_rev"),
                             labels.get("profile"))
     s = {"catch": {}, "agreement": {}, "lines": {}, "false_alarms": {}, "disagree": [], "restore": {},
-         "misses": [], "unlabelled": {}, "scored": 0, "harmless": 0,
+         "misses": [], "unexpected_same": {}, "unlabelled": {}, "scored": 0, "harmless": 0,
          "guest": {k: labels.get(k) for k in ("image_sha256", "provision_rev", "profile")}}
     for surface in FINDING_SURFACES:
         s["catch"][surface] = {t: {"n": 0, "at_or_above": 0, "any": 0} for t in TRUTHS}
@@ -68,14 +68,22 @@ def score(incs, labels, results):
             continue
         truth = labels["labels"][i]
         sev = truth["severity"]
-        s["scored"] += 1
         surf = r["surfaces"]
         got = {k: highest(surf[k]["added"]) for k in FINDING_SURFACES if k in surf}
+        if inc.get("harmless") and (truth["outcome"] != "same" or sev != "none"):
+            s["unlabelled"][i] = "harmless control had a measured effect; review the evidence"
+            continue
+        if inc.get("harmless") and not got:
+            s["unlabelled"][i] = "no measured finding surface for the harmless control"
+            continue
+        s["scored"] += 1
         if inc.get("harmless"):
             s["harmless"] += 1
             for k, h in got.items():
                 if h != "none":
                     s["false_alarms"][k][h] += 1
+        elif truth["outcome"] == "same":
+            s["unexpected_same"][i] = got
         else:
             missed = []
             for k, h in got.items():
@@ -107,7 +115,13 @@ def score(incs, labels, results):
             if not surf["restore"]["healthy"]:
                 restore["unhealthy"].append(i)
     # Goal 4: no harmless incident gets an added finding at error or blocker.
-    s["goal4"] = all(fa["error"] == 0 and fa["blocker"] == 0 for fa in s["false_alarms"].values())
+    controls = sum(bool(inc.get("harmless")) for inc in incs)
+    if any(fa["error"] or fa["blocker"] for fa in s["false_alarms"].values()):
+        s["goal4"] = False
+    elif controls and s["harmless"] == controls:
+        s["goal4"] = True
+    else:
+        s["goal4"] = None
     return s
 
 
@@ -140,11 +154,16 @@ def report(s):
         ln = s["lines"][k]
         out.append("- %s: %s" % (k, _pct(ln["named"], ln["caught"])))
     out += ["", "## False alarms", "", "Harmless incidents with a finding the change added, by its severity. "
-            "Goal 4 (none at error or blocker): **%s**." % ("holds" if s["goal4"] else "fails"), "",
+            "Goal 4 (none at error or blocker): **%s**." % {True: "holds", False: "fails", None: "inconclusive"}[s["goal4"]], "",
             "| Surface | warning | error | blocker |", "|---|---|---|---|"]
     for k in FINDING_SURFACES:
         fa = s["false_alarms"][k]
         out.append("| %s | %d | %d | %d |" % (k, fa["warning"], fa["error"], fa["blocker"]))
+    if s["unexpected_same"]:
+        out += ["", "## Suspected problems with no measured effect", ""]
+        for ident, surfaces in sorted(s["unexpected_same"].items()):
+            findings = ", ".join("%s %s" % kv for kv in sorted(surfaces.items()))
+            out.append("- **%s** (%s)" % (ident, findings or "no measured finding surface"))
     out += ["", "## Surfaces that disagree", ""]
     out += ["- %s: %s" % (d["id"], ", ".join("%s %s" % kv for kv in d["highest"].items()))
             for d in s["disagree"]] or ["None."]

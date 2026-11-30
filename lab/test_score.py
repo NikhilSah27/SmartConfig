@@ -101,6 +101,30 @@ class TestScore(unittest.TestCase):
         self.assertFalse(s["goal4"])
         self.assertIn("Goal 4 (none at error or blocker): **fails**", score.report(s))
 
+    def test_suspected_problem_can_have_no_measured_effect(self):
+        lab = labels()
+        lab["labels"]["a"].update(outcome="same", severity="none")
+        measured = score.score(INCS, lab, RESULTS)
+        self.assertEqual(measured["scored"], 4)
+        self.assertEqual(measured["harmless"], 1)
+        self.assertEqual(measured["catch"]["check"]["blocker"]["n"], 0)
+        self.assertIn("a", measured["unexpected_same"])
+        self.assertIn("**a**", score.report(measured))
+
+    def test_control_with_measured_effect_cannot_establish_false_alarms(self):
+        lab = labels()
+        lab["labels"]["h"].update(outcome="changed", severity="warning")
+        measured = score.score(INCS, lab, RESULTS)
+        self.assertIn("h", measured["unlabelled"])
+        self.assertEqual(measured["harmless"], 0)
+        self.assertIsNone(measured["goal4"])
+
+    def test_false_alarm_claim_needs_measured_controls(self):
+        for records in [[], [dict(id="h", surfaces={})]]:
+            measured = score.score(INCS, labels(), records)
+            self.assertIsNone(measured["goal4"])
+            self.assertIn("inconclusive", score.report(measured))
+
     def test_disagree_misses_restore(self):
         self.assertEqual(self.s["disagree"], [
             {"id": "b", "highest": {"check": "error", "edit": "warning", "scd": "none"}},
