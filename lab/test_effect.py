@@ -54,6 +54,14 @@ class RecordedEffects(unittest.TestCase):
         self.assertEqual(self.grade(journals=[dict(journal, new=[])]), "same")
         self.assertEqual(self.grade(journals=[dict(journal, observed_boot="0"*32)]), "inconclusive")
 
+    def test_same_boot_effect_requires_ordered_service_records(self):
+        control = dict(self.data["control"], boot_id=self.data["observed"]["boot_id"])
+        report = dict(self.data["journals"][0], control_boot=control["boot_id"])
+        for proof, expected in [({}, "inconclusive"), ({"ordered_same_boot": False}, "inconclusive"),
+                                ({"ordered_same_boot": True}, "same")]:
+            with self.subTest(proof=proof):
+                self.assertEqual(self.grade(control=control, journals=[dict(report, **proof)]), expected)
+
     def test_observed_ssh_refusal_requires_a_cause_and_repeat(self):
         observed = dict(self.data["observed"], ssh="refused")
         self.assertEqual(self.grade(observed=observed, causal=True), "inconclusive")

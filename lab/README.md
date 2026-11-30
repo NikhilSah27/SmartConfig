@@ -343,7 +343,7 @@ the effect phase. The boot phase and final incident label are separate.
 | `applied`, `delayed`, `causal`, `runs` | Apply exit code, whether a measured delay exceeded its budget, whether independent evidence names the cause, and the number of matching observations (1 or 2) |
 | `expect`, `facts` | One completed result per declared expectation, in order, with integer `rc` and text `out`. Guest facts supply the incident's placeholders. |
 | `exposure` | One previously observed boolean per declared exposure check, in order. Use an empty array when none is declared. |
-| `journals` | Completed `consumer_journal.py` reports for the relevant services. Include at least one. The assessor checks both boot IDs. |
+| `journals` | Completed `consumer_journal.py` reports for the relevant services. Include at least one. The assessor checks both boot IDs. For one boot, regenerate older comparison reports with the current comparator. Every selected control record must precede the observed records by journal monotonic time. |
 | `grub_before`, `grub_after` | SHA-256 of grub.cfg around an `update-grub` apply |
 
 Exit 0 means the reader assigned an effect outcome, including outcomes

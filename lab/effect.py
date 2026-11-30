@@ -28,6 +28,8 @@ def journal_messages(reports, control_boot, observed_boot):
         require(isinstance(report, dict) and report.get("status") == "compared", "journal coverage incomplete")
         require(boot_id(report.get("control_boot")) == control_boot
                 and boot_id(report.get("observed_boot")) == observed_boot, "journal belongs to another boot")
+        if control_boot == observed_boot:
+            require(report.get("ordered_same_boot") is True, "same-boot service records lack ordered timestamps")
         unit = report.get("unit")
         require(isinstance(unit, str) and unit and isinstance(report.get("new"), list), "invalid journal report")
         for diagnostic in report["new"]:

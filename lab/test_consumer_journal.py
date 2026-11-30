@@ -3,6 +3,10 @@ import hashlib
 import io
 import json
 import re
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 import consumer_journal as journal
@@ -19,6 +23,18 @@ class ConsumerJournalTests(unittest.TestCase):
     def read(self, *records, include=None):
         lines = "\n".join(json.dumps(r) for r in records)
         return journal.diagnostics(io.StringIO(lines), BOOT, UNIT, include)
+
+    def test_cli_distinguishes_ordered_records_from_replay_and_missing_time(self):
+        cli = Path(journal.__file__)
+        with tempfile.TemporaryDirectory() as tmp:
+            control, observed = (Path(tmp) / name for name in ("before", "after"))
+            control.write_text(json.dumps(dict(row("baseline", "6"), __MONOTONIC_TIMESTAMP="500")))
+            for stamp, ordered in [("501", True), ("500", False), ("499", False), (None, False)]:
+                with self.subTest(stamp=stamp):
+                    observed.write_text(json.dumps(dict(row("test warning"), __MONOTONIC_TIMESTAMP=stamp)))
+                    out = subprocess.check_output([sys.executable, str(cli), UNIT, str(control), str(observed),
+                                                   "--control-boot", BOOT, "--observed-boot", BOOT])
+                    self.assertIs(json.loads(out).get("ordered_same_boot"), ordered)
 
     def test_service_diagnostics_survive_duplicate_and_timestamp_changes(self):
         base = self.read(row("existing warning"), row("started", "6"))
