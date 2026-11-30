@@ -44,7 +44,8 @@ after every step. For the full history, decisions and recovery guide see
   reviewed.** The handoff, now history: `~/smartconfig-work/M5FU-RESUME.md`.
 - **M6 is under way.** All 13 initial commits are on main. Step 2 adds
   `sc check --tsv` for the evaluation runner. Step 4 adds authenticated guest setup and
-  read-only boot evidence. Step 5 is next. The live incident results and
+  read-only boot evidence. Step 5 is in progress. Its post-repair health
+  check has passed on a fresh UEFI guest. The live incident results and
   accuracy report are still outstanding.
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
@@ -3731,3 +3732,22 @@ and `step4-offline-complete-20261130.jsonl`.
 
 The build, formatting, vet, Go suite, race detector and M1 store
 compatibility check passed locally. All 495 Python lab tests passed.
+
+### 2026-11-30 — M6 step 5, post-repair health
+
+`lab/health.py` captures an installed-server guest's owner SSH, sudo
+and failed units before a change. After a repair it compares fresh
+measurements on the same overlay with the control. A newly failed unit
+or unsuccessful sudo makes the result unhealthy. A missing control or
+unavailable measurement can leave the result inconclusive.
+
+On a fresh UEFI overlay the control was healthy. A transient test service
+exited with status 1 and the check named that unit as the only new
+failure. Resetting that test service's failed state returned the guest
+to healthy. The run summary is in
+`~/smartconfig-work/m6/logs/step5-health-live-20261130.log`.
+
+Step 5 remains open for take-effect observations, service-specific
+journal comparisons and the evaluation runner's use of the health check.
+
+Formatting, vet and the Go suite passed. All 501 Python lab tests passed.

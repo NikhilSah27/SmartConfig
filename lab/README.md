@@ -282,3 +282,22 @@ The journal status is `present` with matching records, `no-matching-records`
 after querying the journal copies, `boot-id-unavailable` if no ID was
 supplied, or `unavailable` if the disk or journal could not be read.
 An empty or missing source leaves the boot outcome undetermined by that source.
+
+### M6 post-repair health check
+
+Once the installed-server guest is ready, capture a control before changing
+the guest. After the repair, compare a fresh observation with that control.
+
+```sh
+python3 lab/health.py > control.json
+python3 lab/health.py --control control.json
+```
+
+Both commands take the disposable owner's password at the prompt or on
+one line of standard input. Each opens a fresh owner SSH connection, checks
+sudo with cached credentials ignored, and reads the names of failed systemd
+units. The control belongs to the same run directory. An existing failure
+in that control is allowed. A new failed unit or unsuccessful sudo check
+makes the result unhealthy. Missing measurements can leave it inconclusive.
+For a comparison, the exit codes are 0 (healthy), 1 (unhealthy) and
+2 (inconclusive or input error). Check for exit 0 when capturing a control.

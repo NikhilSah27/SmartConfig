@@ -18,7 +18,8 @@
 
 Current: **M6 is under way.** The first 13 commits and step 2
 (`sc check --tsv`) are integrated. Step 4 provides authenticated guest
-access and read-only boot evidence. The next lab step is step 5. See
+access and read-only boot evidence. Step 5 is in progress. The post-repair
+health check passed on a fresh UEFI guest. See
 [the evaluation plan](docs/M6_PLAN.md).
 
 M5 is done (tag `m5` on `8f91158`, 2026-10-09). Plan

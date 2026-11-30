@@ -1733,7 +1733,8 @@ def cmd_up(conf, a):
             vm.cont()
             up_state = {"pid": os.getpid(), "qemu_pid": vm.proc.pid, "mode": a.mode, "run": run,
                         "ssh_port": vm.ssh_port, "console": os.path.join(run, "console.sock"),
-                        "key": key, "started": _utc(), "ready": not a.installed_server}
+                        "key": key, "started": _utc(), "ready": not a.installed_server,
+                        "installed_server": a.installed_server}
             _write_file(state, json.dumps(up_state, indent=1) + "\n", 0o600)
             if a.installed_server:
                 if not wait_ssh(vm.ssh_port, key, conf.int("BUDGET_LOGIN_SSH"), abort=lambda: not vm.alive()):
