@@ -322,8 +322,12 @@ at a lower priority, pass a pattern such as `--include-message "Invalid key"`.
 Repeated identical messages
 count once. The comparison ignores journal metadata such as timestamps.
 Text that includes changing values can still yield distinct fingerprints.
-An export without records from the selected unit gives an inconclusive
-result. Review the original diagnostic in the private export before
+For a quiet oneshot service, pass `--manager-completion` with a full
+unit export from `journalctl -u`. A successful start-job completion from
+PID 1 for that unit and boot establishes that the service ran. Its
+timestamp bounds the observation window. Only messages emitted by the
+service contribute diagnostic fingerprints. Empty exports and a start
+announcement alone give an inconclusive result. Review the original diagnostic in the private export before
 attributing it to a change. A clean comparison applies only to the
 selected service and priorities in the recorded windows.
 
@@ -425,7 +429,9 @@ comparison result under `status`). Include the authenticated control's
 any retry signature, and the matching bounded `control-boot.raw`. A
 boot-specific PID 1 `journal` can also supply the control's multi-user
 target transition. Cases requiring a reboot also cite `boot.json`,
-the recording accepted by `boot_assess.py replay`. Each case can cite
+the recording accepted by `boot_assess.py replay`. A repair snapshot needs
+a valid boot ID. After a reboot its ID must differ from the earlier
+control boot on that overlay. Each case can cite
 additional files, including checks of the file and runtime value after repair.
 For each functional journal comparison, cite the raw `control.jsonl` and
 `observed.jsonl` windows. If a comparison uses different filenames or

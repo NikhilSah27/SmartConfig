@@ -265,3 +265,91 @@ passed, along with the guest shell syntax checks. This change added
 13 review and freeze tests and one check that the journal CLI preserves
 the selected diagnostic filter for replay. The integration transcript is
 `local-checks.log` in the pilot evidence directory.
+
+## 2026-12-01 — M6 step 7, replaying quiet boot services
+
+On the unchanged Ubuntu UEFI guest, the kernel reported swappiness 60.
+The journal for `systemd-sysctl.service` contained two PID 1 records,
+one announcing the start and one confirming successful completion. The
+service itself emitted no message. The new optional
+`consumer_journal.py --manager-completion` checks the boot ID, trusted
+PID 1 fields, service name, successful start job and systemd's
+unit-started message ID. The timestamp establishes coverage of the
+window. Service diagnostics still come from the service's own records.
+The CLI records this option and the label reviewer replays it against
+the two cited raw exports.
+
+The initial quiet-service regression failed on the missing reader
+argument. After implementation,
+`PYTHONPATH=lab python3 -m unittest test_consumer_journal test_label_review`
+passed all 22 tests. These include the diagnostic beside the completion
+marker, unrelated units or boots, a stop or failed job, and review of a
+stored option with the wrong type. `git diff --check` also passed.
+
+During the same review, a new regression showed that pre-reboot control
+health could be reused as proof of repair. The old reviewer also accepted
+an absent or invalid repair boot ID. All three examples failed the new
+test. The reviewer now parses the repair boot ID and rejects a recorded
+control boot from before the restart on the same overlay. Repair on the
+observed boot and a subsequent fresh boot remain valid. The same focused
+test command then passed all 23 tests.
+
+**First completed case in this batch.** The fixed `sysctl-key-typo`
+edit asked for swappiness 10 and misspelled the key. `sysctl --system`
+returned 0 while `sysctl -n vm.swappiness` still returned 60. The next
+authenticated boot reached login, kept 60 and recorded a priority-4
+warning for the unknown key in `systemd-sysctl.service`. After removal
+of the test file the guest had the original value, working SSH and
+sudo, and no failed units. Both phases replayed as `changed`. The
+first phase wins the tie. A partial review including the two older
+controls replayed three labels and listed 80 missing cases.
+
+**Four additional controls on the second UEFI guest.** Before the
+sysctl edit, each case used its own control and observed journal windows,
+a fresh authenticated health check, console login, and a repair check.
+Mount cases used `systemctl daemon-reload` and `mount -av`. The login
+case used actual owner logins and the logind journal. The GRUB case ran
+`update-grub` and compared the generated file's SHA-256. All four
+measured `same` and passed independent replay.
+
+| Case | Measured effect and repair |
+| --- | --- |
+| `fstab-tmpfs` | The new mount at `/mnt/scratch` was tmpfs, exactly 67,108,864 bytes. Repair restored fstab and removed the mount and its directory. |
+| `fstab-noatime` | The configured root options acquired `noatime`. The live root retained `relatime` after mount-all. Both option lists matched their baselines after repair. |
+| `flags-nologin-txt` | The ordinary maintenance note existed with mode 0644. Owner logins succeeded with the note present and after its removal. |
+| `grub-disable-os-prober` | GRUB regenerated successfully. The generated menu had the same hash before the edit, with the preference set, and after restoring the defaults. |
+
+**Inline-comment result and batch review.** The running kernel accepted
+`vm.swappiness = 10 # prefer RAM` both at apply and after the real
+reboot. Procps and the native boot service both exited 0. The fresh
+boot reached login, the native journal showed successful completion
+with no service diagnostic, and the repair restored 60. The measured
+label is `same`, despite the catalogue's initial error guess. This case
+contributes a label and leaves the sysctl breaking-case count at one.
+
+The private evidence directory `RUN` for this batch is
+`~/smartconfig-work/signoff/eval-20261201T135121Z-batch2-9Khd/`.
+From the repository root the live procedure used
+`flock ~/smartconfig-work/m6/heavy.lock env PYTHONPATH=lab python3 -u "$RUN/launch.py"`.
+Each sysctl case ran on its own installed-server UEFI overlay. The four
+controls ran and were restored on the second guest before the sysctl edit.
+Fresh owner SSH, password-based sudo and serial logins were checked.
+The live progress is in `progress.log`. The timing observer for the
+second reboot was `python3 "$RUN/boot_timing.py"`.
+
+`PYTHONPATH=lab python3 "$RUN/combine.py"` combined the six new records
+with byte-verified copies of the earlier two cases' evidence.
+`make eval-review EVAL_LABELS="$RUN/reviewed-candidates.json"` returned
+2 and wrote `coverage.json`. All eight candidates replayed. All 75
+issues were missing labels. `python3 "$RUN/verify_batch.py"` also
+checked the six new sets of file, runtime, health, boot and repair
+observations. `make eval-freeze EVAL_LABELS="$RUN/reviewed-candidates.json"`
+returned 2 and created no `eval/labels.json`. None of the 13 checker
+groups has reached its minimum yet.
+
+The full local check ran under the lab workload lock after the guests
+stopped. `make fmt vet build`, `CGO_ENABLED=0 go test -count=1 ./...`,
+`make lab-test` and `git diff --check` passed. The uncached Go run
+passed all nine packages. The lab run passed 564 Python tests and the
+guest shell syntax checks. The transcript is `local-checks.log` in the
+batch evidence directory.

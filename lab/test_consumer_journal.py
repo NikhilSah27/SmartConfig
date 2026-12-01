@@ -63,8 +63,9 @@ class ConsumerJournalTests(unittest.TestCase):
             after.write_text(json.dumps(dict(row("Invalid key", "6"), __MONOTONIC_TIMESTAMP="2")))
             result = subprocess.check_output([sys.executable, journal.__file__, UNIT, str(before), str(after),
                                               "--control-boot", BOOT, "--observed-boot", BOOT,
-                                              "--include-message", "Invalid key"])
+                                              "--include-message", "Invalid key", "--manager-completion"])
             report = json.loads(result)
+            self.assertIs(report["manager_completion"], True)
             self.assertEqual(report["include_message"], "Invalid key")
             self.assertEqual([r["priority"] for r in report["new"]], [6])
 
@@ -82,3 +83,22 @@ class ConsumerJournalTests(unittest.TestCase):
 
     def test_binary_journal_message_has_the_same_fingerprint_as_text(self):
         self.assertEqual(self.read(row(list(b"warning"))), self.read(row("warning")))
+
+    def test_quiet_boot_service_needs_its_own_manager_completion(self):
+        marker = {"_BOOT_ID": BOOT, "_PID": "1", "_COMM": "systemd", "_SYSTEMD_UNIT": "init.scope",
+                  "UNIT": UNIT, "JOB_TYPE": "start", "JOB_RESULT": "done",
+                  "MESSAGE_ID": "39f53479d3a045ac8e11786248231fbf", "__MONOTONIC_TIMESTAMP": "99",
+                  "PRIORITY": "6", "MESSAGE": "Finished example service."}
+        def read(rows):
+            return journal.read_export((json.dumps(r) for r in rows), BOOT, UNIT, manager_completion=True)
+        self.assertEqual(read([marker]), (set(), (99, 99)))
+        self.assertEqual(self.read(marker), None)
+        for change in ({"_PID": "22"}, {"_SYSTEMD_UNIT": "demo.service"}, {"UNIT": "other.service"},
+                       {"JOB_TYPE": "stop"}, {"JOB_RESULT": "failed"}, {"MESSAGE_ID": "wrong"}, {"_COMM": "demo"}):
+            with self.subTest(change=change):
+                self.assertEqual(read([dict(marker, **change)]), (None, None))
+        with self.assertRaises(ValueError):
+            read([dict(marker, _BOOT_ID="2" * 32)])
+        diagnostic = dict(row("test warning"), __MONOTONIC_TIMESTAMP="65")
+        expected = (4, hashlib.sha256(b"test warning").hexdigest())
+        self.assertEqual(read([diagnostic, marker]), ({expected}, (65, 99)))

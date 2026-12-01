@@ -34,12 +34,17 @@ def evidence_file(root, name):
 def check_journals(data, evidence):
     for report in data["journals"]:
         include = re.compile(report["include_message"]) if report.get("include_message") else None
+        manager_completion = report.get("manager_completion", False)
+        if type(manager_completion) is not bool:
+            raise ValueError("invalid journal coverage option")
         before_file = evidence(report.get("control_file", "control.jsonl"))
         after_file = evidence(report.get("observed_file", "observed.jsonl"))
         with before_file.open() as stream:
-            before, before_times = consumer_journal.read_export(stream, report["control_boot"], report["unit"], include)
+            before, before_times = consumer_journal.read_export(
+                stream, report["control_boot"], report["unit"], include, manager_completion=manager_completion)
         with after_file.open() as stream:
-            after, after_times = consumer_journal.read_export(stream, report["observed_boot"], report["unit"], include)
+            after, after_times = consumer_journal.read_export(
+                stream, report["observed_boot"], report["unit"], include, manager_completion=manager_completion)
         diff = consumer_journal.compare(before, after)
         if diff["status"] != "compared" or diff["new"] != report["new"]:
             raise ValueError("consumer journal comparison disagrees with the cited records")
@@ -73,11 +78,14 @@ def replay(inc, record, paths):
     if endpoint != "up":
         raise ValueError("unchanged control boot failed")
     results = [result]
+    earlier_boots = set()
     if not inc.get("harmless"):
         boot = json.loads(one("boot.json").read_text())
         if any(trial["mode"] != "uefi" for trial in boot["trials"]):
             raise ValueError("catalogue boot used a different firmware")
         for trial in boot["trials"]:
+            if trial["control"]["run"] == control["run"]:
+                earlier_boots.add(effect.boot_id(trial["control"]["boot_id"]))
             if "measurements" in trial:
                 check_journals(trial["measurements"], one)
         results.append(boot_assess.recorded(inc, boot))
@@ -87,6 +95,8 @@ def replay(inc, record, paths):
     if (worst["outcome"], worst["phase"], worst["reasons"]) != (record["outcome"], record["when"], record["reasons"]):
         raise ValueError("recorded label disagrees with the replay")
     recovery = json.loads(one("recovery.json").read_text())
+    if effect.boot_id(recovery["health"].get("boot_id")) in earlier_boots:
+        raise ValueError("repair evidence belongs to a pre-reboot control")
     if (recovery["status"] != "healthy" or recovery["health"].get("sudo_warning") is not False
             or health.compare(control, recovery["health"])["status"] != "healthy"):
         raise ValueError("repair health check failed")

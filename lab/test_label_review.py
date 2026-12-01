@@ -70,7 +70,7 @@ class ReviewTests(unittest.TestCase):
             trial = dict(mode="uefi", incident_hash=digest, control=before, attempt=attempt, measurements=measurements)
             save("boot.json", dict(incident_hash=digest, cause="", trials=[trial]))
         save("effect.json", data)
-        save("recovery.json", dict(status="healthy", health=control))
+        save("recovery.json", dict(status="healthy", health=control if inc.get("harmless") else after))
         raw = folder / "control-boot.raw"
         raw.write_bytes(b"sclab login: ")
         evidence.append(str(raw.relative_to(self.run)))
@@ -83,6 +83,24 @@ class ReviewTests(unittest.TestCase):
     def publish(self):
         self.source.write_text(json.dumps(self.labels))
         return label_review.freeze(self.source, self.incs, "a" * 64, "1", self.signoff, self.dest)
+
+    def test_quiet_unit_coverage_replays_only_with_matching_completion(self):
+        folder = self.run / "hosts-alias"
+        path = folder / "effect.json"
+        data = json.loads(path.read_text())
+        report = data["journals"][0]
+        marker = {"_BOOT_ID": report["control_boot"], "_PID": "1", "_COMM": "systemd",
+                  "_SYSTEMD_UNIT": "init.scope", "UNIT": report["unit"], "JOB_TYPE": "start",
+                  "JOB_RESULT": "done", "MESSAGE_ID": "39f53479d3a045ac8e11786248231fbf",
+                  "__MONOTONIC_TIMESTAMP": "1"}
+        (folder / "control.jsonl").write_text(json.dumps(marker))
+        for option, count in [(False, 1), ("true", 1), (True, 2)]:
+            with self.subTest(option=option):
+                report["manager_completion"] = option
+                path.write_text(json.dumps(data))
+                self.assertEqual(self.report()["usable"], count)
+        (folder / "control.jsonl").write_text(json.dumps(dict(marker, UNIT="unrelated.service")))
+        self.assertEqual(self.report()["usable"], 1)
 
     def test_counts_measured_outcomes(self):
         r = self.report()
@@ -165,6 +183,20 @@ class ReviewTests(unittest.TestCase):
                 self.assertIn("hosts-typo", self.report()["issues"])
         (self.run / "hosts-typo" / "control-boot.raw").write_bytes(b"You are in emergency mode.\nsclab login: ")
         self.assertIn("hosts-typo", self.report()["issues"])
+
+    def test_repair_cannot_reuse_the_pre_reboot_health_snapshot(self):
+        folder = self.run / "hosts-typo"
+        path = folder / "recovery.json"
+        recovery = json.loads(path.read_text())
+        control = json.loads((folder / "effect.json").read_text())["control"]
+        for boot in [control["boot_id"], None, "invalid"]:
+            with self.subTest(boot=boot):
+                recovery["health"]["boot_id"] = boot
+                path.write_text(json.dumps(recovery))
+                self.assertIn("hosts-typo", self.report()["issues"])
+        recovery["health"]["boot_id"] = "3" * 32  # A fresh boot after repair.
+        path.write_text(json.dumps(recovery))
+        self.assertTrue(self.report()["ready"])
 
     def test_review_published_labels_after_original_run_is_gone(self):
         archive = self.publish()
