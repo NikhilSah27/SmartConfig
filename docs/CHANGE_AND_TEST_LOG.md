@@ -353,3 +353,74 @@ stopped. `make fmt vet build`, `CGO_ENABLED=0 go test -count=1 ./...`,
 passed all nine packages. The lab run passed 564 Python tests and the
 guest shell syntax checks. The transcript is `local-checks.log` in the
 batch evidence directory.
+
+## 2026-12-01 — M6 step 7, loader and service controls
+
+This run started from eight reviewed labels on `6c9ffe7`. The evidence
+directory `RUN` is
+`~/smartconfig-work/signoff/eval-20261201T153151Z-batch3-Rhdk/`.
+The earlier pilot's `m6plan/results.txt` records checker predictions.
+The earlier boot replays exercise individual boot observations. A
+catalogue label requires the matching case's full evidence and repair.
+
+From the repository root, the live command was
+`flock ~/smartconfig-work/m6/heavy.lock env PYTHONPATH=lab python3 -u "$RUN/run_controls.py"`.
+The script started a fresh Ubuntu UEFI overlay, verified its serial
+boot and authenticated health, and ran each fixed case against that
+baseline. The private `controls.py` records the procedures.
+`PYTHONPATH=lab python3 -m unittest test_label_review test_consumer_journal test_effect`
+passed all 33 focused tests. Independent replay of the starting evidence
+gave eight usable cases and 75 missing cases.
+
+For `preload-empty`, the loader configuration was initially absent. A
+zero-byte, root-owned file with mode 0644 was installed. An independent
+run of `getconf GNU_LIBC_VERSION` in each journal window reported
+`glibc 2.39`. The new console and SSH logins and sudo checks passed.
+After repair the file was absent and the program still reported the
+original version.
+
+On that guest the effective SSH keepalive interval went from 0 to 120
+seconds, then returned to 0 after the original file was restored.
+Systemd reported the SSH service restart delay as 100ms, 5s and 100ms
+respectively. Each case included an actual SSH service restart, the
+service journal, and a fresh login. The DNS case first confirmed that
+DHCP supplied 10.0.2.3. Netplan accepted the same server configured
+explicitly. The active resolver, route, guest address, SSH and console
+logins all remained available. The original Netplan file, including its
+mode and owner, was restored and reapplied. All four labels independently
+replayed as `same`; at this point 12 of 83 cases had usable candidates.
+
+The five further controls used a second fresh overlay and the same
+workload lock, with the launcher and measurements in `$RUN/extra/`.
+For each case the procedure checked its path, operation and content
+against the catalogue before changing the guest. Both overlays used
+fresh owner SSH health checks, password-based sudo and serial logins.
+
+| Case | Observations |
+| --- | --- |
+| `accounts-new-group` | The group name and ID were unused. The owner's group list acquired `deploy` and the group record matched the requested membership. Both the group file and the original membership returned after repair. |
+| `nsswitch-sudoers-files` | The local policy source remained available. The owner's effective sudo policy matched before, during and after the edit, and sudo authentication succeeded. |
+| `pam-mkhomedir` | A fresh owner login processed the optional session setting. The existing home directory kept its inode, ownership and mode. The original PAM file was restored. |
+| `sudoers-timestamp-timeout` | The compiled default was 15 minutes. The effective sudo policy listed the explicit 10-minute timeout after the edit. Policy validation and fresh password-based sudo succeeded, and repair restored the original policy. The timeout evidence comes from the effective policy listing. |
+| `udev-usb-stick` | The guest had no matching USB vendor device. After rule reload, trigger and settle, the attached block devices kept their modes and owners. The temporary rule was removed, udev was reloaded, and the guest health and device checks passed again. |
+
+`PYTHONPATH=lab python3 "$RUN/combine.py"` copied and verified the cited
+evidence for the previous eight cases, then added nine new records.
+`make eval-review EVAL_LABELS="$RUN/reviewed-candidates.json"` returned
+2 and produced `coverage.json`. All 17 candidates independently replayed.
+All 66 issues were missing labels. `python3 "$RUN/verify_controls.py"`
+checked the nine new measurements against their raw exports, effective
+settings, file metadata and repair records. All 15 designated harmless
+cases measured `same`. Each of the 13 checker groups now has a harmless
+control and still needs breaking-case coverage. The earlier two sysctl
+experiments account for the other two labels.
+
+`make eval-freeze EVAL_LABELS="$RUN/reviewed-candidates.json"`
+returned 2. The check confirmed that `eval/labels.json` was absent both
+before and after the command. Step 7 stays open.
+
+The full local verification after the live runs used
+`make fmt vet build`, `CGO_ENABLED=0 go test -count=1 ./...`,
+`make lab-test` and `git diff --check`. All nine Go packages and all
+564 Python lab tests passed, along with the guest shell syntax checks.
+The transcript is `local-checks.log` under `RUN`.
