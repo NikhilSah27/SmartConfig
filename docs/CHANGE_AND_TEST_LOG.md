@@ -470,3 +470,77 @@ verification passed with `make fmt vet build`,
 `git diff --check`. All nine Go packages and all 572 Python lab tests
 passed. The transcripts are in
 `~/smartconfig-work/m6/logs/readiness-1mU8pO/`.
+
+## 2026-12-01 — M6 step 7, optional backup service
+
+The starting candidate set had 17 independently reviewed labels. This
+batch evaluates two fixed definitions of a new, optional `backup.service`
+on separate installed-server UEFI overlays. The catalogue names a malformed
+section header and a missing backup executable. The observer checks file
+and unit absence on the unchanged guest, records the explicit restart
+and systemd state, then samples the next boot before requesting the
+unit's state. The repair restores the original absent file and unit.
+
+The private evidence directory `RUN` is
+`~/smartconfig-work/signoff/eval-20261201T181024Z-batch4-hKfi/`.
+The command from the repository root is
+`flock ~/smartconfig-work/m6/heavy.lock env PYTHONPATH=lab python3 -u "$RUN/launch.py"`.
+The procedure retains native PID 1 journal windows, the selected
+records, unit-specific journal entries, CLI output, owner checks and
+bounded serial evidence. `PYTHONPATH=lab python3 -m unittest test_effect test_boot_assess test_consumer_journal test_label_review`
+passed 58 tests. Two focused tests exercise the private journal selector.
+One initially exposed an error on journal messages encoded as byte
+arrays. Both passed after the selector decoded those messages.
+
+The first unchanged guest reached the serial login prompt and failed
+the combined baseline check before any catalogue edit. Its console,
+exception and teardown log were retained. The failed health fields were
+unavailable for retrospective diagnosis. The launcher retried on a
+fresh overlay and excluded the discarded trial from the candidate set.
+
+A second control stopped in installed-server owner setup. The lab did
+not apply either incident on that guest. A third fresh overlay used
+`launch_retry.py` with the same owner profile and boot budget. Its
+setup wrapper logs the SSH exit status and elapsed time and allows the
+normal lab command budget for provisioning. The retry procedure saves
+each unchanged health sample and uses a shared SSH connection for file
+and journal reads. Each health check still opens a fresh connection.
+
+On temporary files, unprivileged `systemd-analyze verify` returned 0
+for the valid control and 1 for each catalogue file. It reported an
+invalid section header at line 4 and a missing executable at the
+configured path. The outputs are in `host-parser-check.json`. These
+parser checks contribute zero guest labels.
+
+The third control passed a fresh SSH and sudo check with no failed
+units. For `units-bad-section`, the explicit restart exited 1. PID 1
+identified the invalid section header at line 4. The file remained
+present across a normal reboot. The new boot accepted SSH and sudo in
+516 seconds, had no failed units and had not loaded the optional unit.
+Removing the file restored the original absent service and healthy
+owner access. The effect assessor replayed `rejected`, the boot assessor
+replayed `same`, and the raw journal, file hash and repair checks passed.
+`bash "$RUN/replay-batch.sh"` then reported 18 of 83 usable cases.
+
+For `units-exec-missing`, the optional service loaded and then failed
+at start. The CLI returned 1 and the journal reported `203/EXEC`. The
+reboot accepted SSH and sudo after 479 seconds with no failed units.
+The service had not loaded on that boot. Removing the measured file
+restored its original absent state, and the owner health check passed.
+
+Both successful trials used the stock lab QEMU UEFI guests with TCG
+software emulation. Each included an actual reboot. Both were stopped
+after measurement. Recheck the private batch from the repository with
+`bash "$RUN/replay-batch.sh"`. This combines the records, runs
+`make eval-review`, checks the new records against the raw observations
+with `verify.py`, and tests `make eval-freeze`. The review found 19 of
+83 usable cases (22.9%) and 64 missing. The unit checker now has two
+verified breaking cases toward its five-case minimum. All 13 groups
+remain below their minimum. The freeze returned 2 and published no
+label file.
+
+Local regression checks passed. `make fmt vet build` passed, all nine
+Go packages passed `CGO_ENABLED=0 go test -count=1 ./...`, and
+`make lab-test` passed 572 Python tests plus the guest shell syntax
+checks. `git diff --check` passed. The full output is in
+`$RUN/local-checks.log`.

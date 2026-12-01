@@ -48,9 +48,9 @@ after every step. For the full history, decisions and recovery guide see
   access-loss transcripts and harmless exposure fixture alongside the live
   UEFI service tests. Step 6 passed the archived boot replays, QMP snapshot
   experiment and authenticated reboot check. Eight of 17 steps are complete.
-  Step 7 is in progress. Seventeen of 83 UEFI cases have independently
-  replayed candidate labels, including all 15 harmless controls. The other
-  66 labels and the accuracy report are outstanding. See the [change and test log](CHANGE_AND_TEST_LOG.md).
+  Step 7 is in progress. Nineteen of 83 cases have independently replayed
+  candidate labels, including all 15 designated harmless controls. The
+  remaining 64 cases need measurements before the accuracy run. See the [change and test log](CHANGE_AND_TEST_LOG.md).
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
   an exception to the one-binary and dependency rules.
@@ -3862,3 +3862,15 @@ Step 7 remains active at 17 of 83 measured cases. The review checked all
 guest identity, and counts actual prevention and recording decisions.
 The [change and test log](CHANGE_AND_TEST_LOG.md) records each step's
 readiness, the regression tests and the outstanding evaluation run.
+
+## 2026-12-01 — M6 step 7, optional backup service
+
+Two disposable UEFI guests measured the malformed section header and
+missing executable cases for an optional backup service. Both explicit
+starts returned 1. The malformed unit failed to load. The other loaded
+and failed with exit status 203/EXEC. Each guest booted normally with the
+file present and regained its original healthy state after removal.
+Independent replay raised coverage to 19 of 83 (22.9%). All 13 checker
+groups still need breaking cases before the labels can be frozen.
+The [change and test log](CHANGE_AND_TEST_LOG.md) records the commands,
+discarded setup attempts and evidence location.
