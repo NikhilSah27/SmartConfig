@@ -544,3 +544,59 @@ Go packages passed `CGO_ENABLED=0 go test -count=1 ./...`, and
 `make lab-test` passed 572 Python tests plus the guest shell syntax
 checks. `git diff --check` passed. The full output is in
 `$RUN/local-checks.log`.
+
+## 2026-12-01 — M6 step 7, udev disk scheduler rules
+
+The private run directory is `/home/vboxuser/smartconfig-work/signoff/eval-20261201T193714Z-batch5-mwPv`. This batch measures the
+catalogue's misspelled scheduler rule key and its comparison-only rule
+on separate UEFI overlays. For each case the observer reads the actual
+scheduler from sysfs, captures the udev reload and trigger result, and
+saves the native consumer records. The boot observation reads the
+scheduler and journal before reapplying any rules. Recovery removes
+the exact measured file and compares the scheduler and guest health
+with the unchanged control.
+
+Unprivileged `udevadm verify` on temporary files accepted a valid rule,
+reported the invalid key in one case, and reported a line with no
+effect in the other. The diagnostics are in `parser-check.json`.
+`PYTHONPATH=lab python3 -m unittest test_effect test_boot_assess
+test_label_review test_consumer_journal` passed 58 tests.
+`PYTHONPATH=lab python3 "$RUN/test_windows.py"` passed two tests for
+matching native and forwarded journal messages and rejecting missing,
+extra or misattributed observations. The initial combined review
+replayed all 19 previous labels.
+
+A third evidence test fed the verifier a matching message from an
+unrelated service. It initially accepted the message. Requiring the
+native udev service as its source fixed that error. All three focused
+tests then passed. The failing output is in `native-source-initial.log`.
+
+The first guest measured `udev-key-typo`. The reload returned 0, udev
+logged the invalid key, and the active scheduler remained `none`. The
+normal reboot accepted authenticated access after 597 seconds and
+recorded the same rule diagnostic and scheduler. Removal and reapplication
+cleared the diagnostic, with working owner access and zero failed
+units. Replaying the native journal and scheduler evidence raised
+coverage to 20 of 83, with `changed` in both phases.
+
+For `udev-match-not-assign`, udev reported that the comparison-only
+line had no effect. The reload returned 0 and the active scheduler
+stayed `none`. The same message and scheduler were observed on the
+next boot, which regained authenticated access after 529 seconds.
+Removing the file cleared the diagnostic. The original scheduler,
+owner access and zero failed units were confirmed after repair.
+
+From the repository, the guest command was
+`flock ~/smartconfig-work/m6/heavy.lock env PYTHONPATH=lab python3 -u "$RUN/launch.py"`.
+The independently repeatable review is `bash "$RUN/replay-batch.sh"`,
+which compares each observed scheduler and diagnostic with its source,
+replays the candidates and tests the freeze. Both new cases measured
+`changed` at effect and boot. The catalogue has 21 of 83 usable cases
+(25.3%) and 62 missing. Udev now meets its minimum. The other 12 groups
+remain below theirs. The incomplete freeze returned 2 and published
+no label file. Both guest processes exited.
+
+`make fmt vet build` passed. All nine Go packages passed
+`CGO_ENABLED=0 go test -count=1 ./...`. `make lab-test` passed 572
+Python tests and the guest shell syntax checks, and `git diff --check`
+passed. The output is in `$RUN/local-checks.log`.

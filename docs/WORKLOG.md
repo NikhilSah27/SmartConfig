@@ -48,9 +48,10 @@ after every step. For the full history, decisions and recovery guide see
   access-loss transcripts and harmless exposure fixture alongside the live
   UEFI service tests. Step 6 passed the archived boot replays, QMP snapshot
   experiment and authenticated reboot check. Eight of 17 steps are complete.
-  Step 7 is in progress. Nineteen of 83 cases have independently replayed
-  candidate labels, including all 15 designated harmless controls. The
-  remaining 64 cases need measurements before the accuracy run. See the [change and test log](CHANGE_AND_TEST_LOG.md).
+  Step 7 is in progress. Twenty-one of 83 cases have independently replayed
+  candidate labels, including all 15 designated harmless controls. Udev
+  meets its coverage minimum. The remaining 62 cases need measurements
+  before the accuracy run. See the [change and test log](CHANGE_AND_TEST_LOG.md).
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
   an exception to the one-binary and dependency rules.
@@ -3874,3 +3875,14 @@ Independent replay raised coverage to 19 of 83 (22.9%). All 13 checker
 groups still need breaking cases before the labels can be frozen.
 The [change and test log](CHANGE_AND_TEST_LOG.md) records the commands,
 discarded setup attempts and evidence location.
+
+## 2026-12-01 — M6 step 7, disk scheduler rules
+
+Udev ignored a misspelled key and a comparison-only rule in two
+separate UEFI guests. Reloading succeeded, but neither rule selected
+the intended scheduler. The guest journals recorded the reason both
+after applying the edit and at the next boot. Removing the files
+cleared both diagnostics, and each guest passed its recovery checks.
+The evidence replayed as `changed` in both phases for both cases. Udev
+now has two verified breaking cases and one harmless control. Twelve
+other groups still need coverage. See the [change and test log](CHANGE_AND_TEST_LOG.md).

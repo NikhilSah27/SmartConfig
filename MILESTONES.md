@@ -21,8 +21,9 @@ Current: **M6 is under way.** The first 13 commits and step 2
 access and read-only boot evidence. Step 5 is complete with the approved fixture and transcript coverage.
 Step 6 verified the boot assessor against archived failures and a fresh authenticated reboot.
 Eight of the 17 M6 steps are complete (0–6 and 9). Step 7 is in progress.
-Nineteen of 83 catalogue cases have measured candidate labels (22.9%),
-including all 15 designated harmless controls. See
+Twenty-one of 83 catalogue cases have measured candidate labels (25.3%),
+including all 15 designated harmless controls. The udev group meets its
+minimum of two breaking cases and one harmless control. See
 [the evaluation plan](docs/M6_PLAN.md).
 
 M5 is done (tag `m5` on `8f91158`, 2026-10-09). Plan
