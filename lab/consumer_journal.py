@@ -78,6 +78,8 @@ def main():
         if uuid.UUID(args.control_boot) == uuid.UUID(args.observed_boot):
             diff["ordered_same_boot"] = (before_times is not None and after_times is not None
                                          and before_times[1] < after_times[0])
+        if args.include_message:
+            diff["include_message"] = args.include_message
         print(json.dumps(dict(diff, unit=args.unit, control_boot=args.control_boot, observed_boot=args.observed_boot)))
         return 2 if diff["status"] == "inconclusive" else 0
     except (OSError, ValueError, re.error) as err:

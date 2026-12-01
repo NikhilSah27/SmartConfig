@@ -54,6 +54,9 @@ HASHED = ("id", "path", "change", "applies", "expect", "exposure", "fix", "harml
 # A probe's words: "as_written" for expect, "shows" for exposure.
 PROBE_WORDS = {"expect": "as_written", "exposure": "shows"}
 GUESSES = ("blocker", "error", "warning", "none", "unknown")
+# Goal 1 counts intended outcomes at catalogue creation and measured outcomes at freeze.
+BREAKING_MINIMUMS = {"fstab": 5, "sudoers": 5, "sshd": 5, "grub": 5, "netplan": 5, "units": 5,
+                    "accounts": 2, "nsswitch": 2, "preload": 2, "hosts": 2, "flags": 2, "sysctl": 2, "udev": 2}
 APPLIES = ("sudo", "login", "netplan", "sysctl", "udev", "now", "fstab-now",
            "update-grub", "boot", "socket:ssh")
 UNIT = re.compile(r"[A-Za-z0-9:_.\\@-]+\.(service|socket|mount|automount|swap|target|timer|path)")

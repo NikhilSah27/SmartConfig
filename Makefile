@@ -90,3 +90,11 @@ lab-test:
 
 lab-clean:
 	$(LAB) lab/vm.py gc
+
+# Step 7 works from a run's recorded labels and the evidence paths they cite.
+export EVAL_LABELS ?= eval/labels.json
+.PHONY: eval-review eval-freeze
+eval-review:
+	@$(LAB) lab/label_review.py review "$$EVAL_LABELS"
+eval-freeze:
+	@$(LAB) lab/label_review.py freeze "$$EVAL_LABELS"

@@ -56,6 +56,18 @@ class ConsumerJournalTests(unittest.TestCase):
         for pair in [(None, present), (present, None)]:
             self.assertEqual(journal.compare(*pair)["status"], "inconclusive")
 
+    def test_cli_preserves_the_filter_for_evidence_replay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            before, after = Path(tmp) / "before", Path(tmp) / "after"
+            before.write_text(json.dumps(dict(row("ready", "6"), __MONOTONIC_TIMESTAMP="1")))
+            after.write_text(json.dumps(dict(row("Invalid key", "6"), __MONOTONIC_TIMESTAMP="2")))
+            result = subprocess.check_output([sys.executable, journal.__file__, UNIT, str(before), str(after),
+                                              "--control-boot", BOOT, "--observed-boot", BOOT,
+                                              "--include-message", "Invalid key"])
+            report = json.loads(result)
+            self.assertEqual(report["include_message"], "Invalid key")
+            self.assertEqual([r["priority"] for r in report["new"]], [6])
+
     def test_known_diagnostic_can_be_recorded_at_info_level(self):
         pattern = re.compile("Invalid key")
         control = self.read(row("started", "6"), include=pattern)

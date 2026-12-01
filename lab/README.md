@@ -400,3 +400,52 @@ Run `python3 lab/smoke_boot_snapshot.py` to try QMP snapshot save and
 load on a temporary UEFI VM with a blank disk, qcow2 variable storage
 and 128 MiB RAM. The probe checks the snapshot tag on both writable
 images after QEMU exits.
+
+### Reviewing and freezing Step 7 labels
+
+A run writes `candidate-labels.json` using `oracle.new_labels` and
+`oracle.record`. Keep the evidence paths relative to that file. To see
+catalogue coverage and replay the proposed labels, run
+
+```sh
+make eval-review EVAL_LABELS=/path/to/run/candidate-labels.json
+```
+
+The JSON report gives the number of usable labels, each unresolved case
+and the measured coverage per checker. A designated harmless case must
+measure `same`. A case intended to break something that measures `same`
+contributes a measured result but leaves the breaking-case count unchanged.
+Exit 2 means the set still needs work. With no argument the command checks
+the published labels, or reports missing labels if the first run is pending.
+
+Each case cites its effect transcript (`effect.json`) and repair check
+(`recovery.json`, with a `health.py` snapshot under `health` and the
+comparison result under `status`). Include the authenticated control's
+`control-boot.json` with its `health`, `firmware`, `serial_bytes` count and
+any retry signature, and the matching bounded `control-boot.raw`. A
+boot-specific PID 1 `journal` can also supply the control's multi-user
+target transition. Cases requiring a reboot also cite `boot.json`,
+the recording accepted by `boot_assess.py replay`. Each case can cite
+additional files, including checks of the file and runtime value after repair.
+For each functional journal comparison, cite the raw `control.jsonl` and
+`observed.jsonl` windows. If a comparison uses different filenames or
+selects specific lower-priority messages, record `control_file`,
+`observed_file` or `include_message` on that comparison. The reviewer
+recomputes its diagnostic fingerprints and same-boot window ordering. Shared controls can be cited by more
+than one case. Keep candidate files and raw guest observations private.
+
+Inspect the evidence and the consumer-specific observations for each case.
+After review, publish a complete set with
+
+```sh
+make eval-freeze EVAL_LABELS=/path/to/run/candidate-labels.json
+```
+
+The command verifies the case hashes and guest profile, replays the
+required phases, checks the minimums in goal 1 and repeats the checks on
+the archived copy. It fingerprints every cited file. The private evidence
+archive lives under `~/smartconfig-work/signoff/`; the published
+`eval/labels.json` names it. An interrupted freeze can be retried. A
+subsequent review checks the archived bytes even if the original VM run
+has been pruned. Step 7 publishes labels. The score report belongs to the
+later evaluation steps.

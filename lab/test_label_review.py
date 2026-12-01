@@ -1,0 +1,214 @@
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import incidents
+import label_review
+import oracle
+
+
+class ReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.run = self.base / "run"
+        self.run.mkdir()
+        self.source = self.run / "candidate-labels.json"
+        self.evidence = self.run / "measurement.json"
+        self.evidence.write_text('{"sample":1}\n')
+        self.incs = [dict(id="hosts-alias", consumer="hosts", path="/etc/hosts", harmless=True,
+                          change=[{"append": "alias"}], applies="now", fix="restore"),
+                     dict(id="hosts-typo", consumer="hosts", path="/etc/hosts",
+                          change=[{"append": "typo"}], applies="now", fix="restore")]
+        self.labels = oracle.new_labels("a" * 64, "1")
+        for inc in self.incs:
+            self.add_case(inc)
+        self.minimums = patch.object(label_review, "MINIMUMS", {"hosts": 1})
+        self.minimums.start()
+        self.addCleanup(self.minimums.stop)
+        self.signoff = self.base / "signoff"
+        self.dest = self.base / "eval" / "labels.json"
+        self.dest.parent.mkdir()
+
+    def add_case(self, inc):
+        folder = self.run / inc["id"]
+        folder.mkdir()
+        evidence = ["measurement.json"]
+
+        def save(name, value):
+            path = folder / name
+            path.write_text(json.dumps(value) + "\n")
+            evidence.append(str(path.relative_to(self.run)))
+
+        def journal(name, boot, stamp):
+            save(name, {"_BOOT_ID": boot, "_SYSTEMD_UNIT": "demo.service", "PRIORITY": "6",
+                        "__MONOTONIC_TIMESTAMP": str(stamp), "MESSAGE": "ready"})
+
+        control = dict(run="guest", ssh="connected", sudo="ok", sudo_warning=False, failed_units=[], boot_id="1" * 32)
+        comparison = dict(unit="demo.service", status="compared", new=[], control_boot=control["boot_id"],
+                          observed_boot=control["boot_id"], ordered_same_boot=True)
+        journal("control.jsonl", control["boot_id"], 1)
+        journal("observed.jsonl", control["boot_id"], 2)
+        digest = incidents.content_hash(inc)
+        data = dict(incident_hash=digest, control=control, observed=control, console=True, admin=True, network=True,
+                    delayed=False, causal=False, runs=1, applied=0, expect=[], exposure=[], facts={}, journals=[comparison])
+        label = oracle.Label("same", "effect", "none", [])
+        if not inc.get("harmless"):
+            data["observed"] = dict(control, sudo_warning=True)
+            label = oracle.Label("changed", "effect", "warning", ["sudo warns"])
+            after = dict(control, boot_id="2" * 32)
+            journal("boot-observed.jsonl", after["boot_id"], 1)
+            measurements = dict(data, observed=after, journals=[dict(comparison, observed_boot=after["boot_id"],
+                                                                      observed_file="boot-observed.jsonl")])
+            before = dict(run="guest", console_bytes=[0, 100], console="sclab login: ", boot_id=control["boot_id"],
+                          retry=None, journal={"status": "unavailable", "records": []})
+            attempt = dict(before, console_bytes=[100, 200], boot_id=after["boot_id"])
+            trial = dict(mode="uefi", incident_hash=digest, control=before, attempt=attempt, measurements=measurements)
+            save("boot.json", dict(incident_hash=digest, cause="", trials=[trial]))
+        save("effect.json", data)
+        save("recovery.json", dict(status="healthy", health=control))
+        raw = folder / "control-boot.raw"
+        raw.write_bytes(b"sclab login: ")
+        evidence.append(str(raw.relative_to(self.run)))
+        save("control-boot.json", dict(health=control, firmware="uefi", serial_bytes=raw.stat().st_size))
+        self.labels["labels"][inc["id"]] = oracle.record(inc, label, evidence)
+
+    def report(self):
+        return label_review.review(self.labels, self.incs, "a" * 64, "1", self.run)
+
+    def publish(self):
+        self.source.write_text(json.dumps(self.labels))
+        return label_review.freeze(self.source, self.incs, "a" * 64, "1", self.signoff, self.dest)
+
+    def test_counts_measured_outcomes(self):
+        r = self.report()
+        self.assertTrue(r["ready"])
+        self.assertEqual(r["consumers"]["hosts"], dict(breaking=1, harmless=1, required_breaking=1))
+        rec = self.labels["labels"]["hosts-typo"]
+        rec.update(outcome="same", severity="none", reasons=[])
+        path = self.run / "hosts-typo" / "effect.json"
+        data = json.loads(path.read_text())
+        data["observed"]["sudo_warning"] = False
+        path.write_text(json.dumps(data))
+        report = self.report()
+        self.assertEqual(report["usable"], 2)
+        self.assertFalse(report["ready"])
+        self.assertEqual(report["below_minimum"], ["hosts"])
+        self.assertEqual(report["consumers"]["hosts"]["breaking"], 0)
+
+    def test_missing_inconclusive_unexpected_and_stale(self):
+        del self.labels["labels"]["hosts-typo"]
+        self.assertIn("no label", self.report()["issues"]["hosts-typo"])
+        rec = self.labels["labels"]["hosts-alias"]
+        for fields in ({"hash":"old"}, {"outcome":"inconclusive"}, {"severity":"blocker"},
+                       {"when":"boot"}, {"outcome":"novel"}, {"reasons":None}):
+            with self.subTest(fields=fields), patch.dict(rec, fields):
+                self.assertIn("hosts-alias", self.report()["issues"])
+        self.labels["labels"]["unknown"] = copy.deepcopy(rec)
+        self.assertIn("unknown", self.report()["issues"])
+        self.labels["image_sha256"] = "b" * 64
+        self.assertFalse(self.report()["ready"])
+
+    def test_harmless_must_measure_same(self):
+        self.labels["labels"]["hosts-alias"].update(outcome="changed",severity="warning")
+        self.assertIn("hosts-alias", self.report()["issues"])
+
+    def test_requires_contained_nonempty_evidence(self):
+        outside = self.base / "outside"
+        outside.write_text("outside")
+        (self.run / "link").symlink_to(outside)
+        (self.run / "empty").touch()
+        for refs in ([], ["missing"], ["empty"], ["../outside"], [str(outside)], ["link"], [False]):
+            with self.subTest(refs=refs), patch.dict(self.labels["labels"]["hosts-alias"],evidence=refs):
+                self.assertIn("hosts-alias", self.report()["issues"])
+
+    def test_freeze_preserves_evidence_and_handles_a_retry(self):
+        archive = self.publish()
+        self.assertEqual((archive / "measurement.json").read_bytes(), self.evidence.read_bytes())
+        self.assertRegex(archive.name, r"^eval-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{24}$")
+        first = json.loads(self.dest.read_text())
+        self.assertEqual(first["evidence_archive"], archive.name)
+        self.assertEqual(first["labels"], self.labels["labels"])
+        self.assertEqual(self.publish(), archive)
+        (archive / "measurement.json").write_text("changed")
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.assertEqual(json.loads(self.dest.read_text()), first)
+
+    def test_partial_source_cannot_replace_frozen_labels(self):
+        self.publish()
+        previous = self.dest.read_bytes()
+        self.evidence.unlink()
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.assertEqual(self.dest.read_bytes(), previous)
+
+    def test_freeze_requires_the_measurements_to_support_the_label(self):
+        inc = self.incs[1]
+        folder = self.run / inc["id"]
+        path = folder / "effect.json"
+        data = json.loads(path.read_text())
+        data["observed"]["sudo_warning"] = False
+        path.write_text(json.dumps(data))
+        self.assertFalse(self.report()["ready"])
+        with self.assertRaises(ValueError):
+            self.publish()
+
+    def test_missing_boot_or_recovery_and_bad_control_block_review(self):
+        rec = self.labels["labels"]["hosts-typo"]
+        for suffix in ("boot.json", "recovery.json"):
+            with patch.dict(rec, evidence=[s for s in rec["evidence"] if not s.endswith("/"+suffix)]):
+                self.assertIn("hosts-typo", self.report()["issues"])
+        (self.run / "hosts-typo" / "control-boot.raw").write_bytes(b"You are in emergency mode.\nsclab login: ")
+        self.assertIn("hosts-typo", self.report()["issues"])
+
+    def test_review_published_labels_after_original_run_is_gone(self):
+        archive = self.publish()
+        self.evidence.unlink()
+        result = label_review.review_source(self.dest, self.incs, "a" * 64, "1", self.signoff)
+        self.assertTrue(result["ready"])
+        (archive / "measurement.json").write_text("not the archived bytes")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            label_review.review_source(self.dest, self.incs, "a" * 64, "1", self.signoff)
+
+    def test_archive_replays_the_bytes_it_will_publish(self):
+        original = label_review.review
+
+        def change_after_review(*args):
+            r = original(*args)
+            if args[-1] == self.run:
+                path = self.run / "hosts-alias" / "effect.json"
+                data = json.loads(path.read_text())
+                data["applied"] = 1
+                path.write_text(json.dumps(data))
+            return r
+
+        with patch.object(label_review, "review",side_effect=change_after_review):
+            with self.assertRaises(ValueError):
+                self.publish()
+        self.assertFalse(self.dest.exists())
+
+    def test_published_source_can_be_refrozen_without_the_run(self):
+        archive = self.publish()
+        self.evidence.unlink()
+        self.assertEqual(label_review.freeze(self.dest, self.incs, "a" * 64, "1", self.signoff,self.dest), archive)
+
+    def test_false_explanation_and_unhealthy_repair_are_rejected(self):
+        with patch.dict(self.labels["labels"]["hosts-alias"], reasons=["unsupported finding"]):
+            self.assertIn("hosts-alias", self.report()["issues"])
+        p = self.run / "hosts-alias" / "recovery.json"
+        recovery = json.loads(p.read_text())
+        recovery["health"]["failed_units"] = ["unexpected.service"]
+        p.write_text(json.dumps(recovery))
+        self.assertIn("hosts-alias", self.report()["issues"])
+
+    def test_journal_delta_must_match_the_cited_raw_records(self):
+        path = self.run / "hosts-alias" / "observed.jsonl"
+        row = json.loads(path.read_text())
+        row.update(PRIORITY="4", MESSAGE="new warning")
+        path.write_text(json.dumps(row) + "\n")
+        self.assertIn("hosts-alias", self.report()["issues"])

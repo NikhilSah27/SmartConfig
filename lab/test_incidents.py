@@ -461,8 +461,7 @@ class TestCatalogue(unittest.TestCase):
     # harmless, and at least one that is. This counts what the author
     # means to break; the truth run (step 7) counts again on the labels,
     # where some will come out "same" (chunk A's review, A6).
-    MINIMUMS = {"fstab": 5, "sudoers": 5, "sshd": 5, "grub": 5, "netplan": 5, "units": 5,
-                "accounts": 2, "nsswitch": 2, "preload": 2, "hosts": 2, "flags": 2, "sysctl": 2, "udev": 2}
+    MINIMUMS = incidents.BREAKING_MINIMUMS
 
     # What each checker's files take to come into effect: the graph's apply
     # lines (docs/M6_PLAN.md, 3). "restart:" is any restart:UNIT.

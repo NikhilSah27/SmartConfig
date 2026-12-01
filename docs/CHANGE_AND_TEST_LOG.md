@@ -209,3 +209,59 @@ followed by
 `PYTHONPATH=lab python3 ~/smartconfig-work/m6/scratch/tools/step6-verify-reboot.py`.
 Both ran from the repository root. M6 now has eight completed steps of 17
 (0–6 and 9). Step 7's catalogue run and label review are outstanding.
+
+## 2026-12-01 — M6 step 7 catalogue pilot and evidence review
+
+The initial audit found 83 catalogue entries, zero measured labels and
+13 checker coverage minimums outstanding. A read-only search of 129 JSON
+and JSONL files in the existing sign-off directory, the M6 logs and the
+lab run cache found no current catalogue incident hashes. Earlier health,
+boot and service fixtures exercised their observers on separate cases.
+
+Added `make eval-review` and `make eval-freeze`. The reviewer replays
+each cited effect, any required boot and the repair health check. It
+checks the consumer journal against the raw service records and counts
+measured outcomes against goal 1. Freeze copies the cited evidence into
+a private dated archive, verifies the staged measurements and checksums,
+then publishes the label file by rename. A later review can use the
+archive after the VM cache is pruned. The tests include missing and
+stale labels, incorrect phase or reasons, failed controls or repairs,
+missing boot evidence, altered journals, a retry, archive tampering and
+preservation of existing labels when a freeze fails.
+
+Live evidence is under
+`~/smartconfig-work/signoff/eval-20261201T123429Z-KRhS/`. The UEFI
+installed-server control boot passed the serial check, owner SSH, sudo
+and failed-unit check. The disposable overlay ran two fixed benign
+catalogue edits. The local scripts in that directory preserve the pilot
+procedure. The command was
+`PYTHONPATH=lab python3 ~/smartconfig-work/m6/scratch/tools/step7-control-guest.py RUN_DIR`
+from the repository root, under the lab workload lock. The saved baseline
+console ends before the first interactive owner login. The candidate
+labels and private run evidence stay separate from the published catalogue.
+
+| Pilot observation | Independently checked result |
+| --- | --- |
+| `hosts-gateway-name` | The local files resolver returned no gateway alias before the edit, then `10.0.2.2 gateway`. After repair the original file hash, mode, ownership and absent alias were restored. The consumer produced one control and two observed journal entries with no new diagnostic. |
+| `sysctl-swappiness` | The running kernel value moved from 60 to 10 and returned to 60 after repair. The temporary configuration file was gone after repair. The 34 control and 36 observed journal entries had no new diagnostic; the observed consumer output explicitly recorded the value 10. |
+| Both cases | The recorded owner SSH, password-based sudo, console login, identity, network and health checks passed. The effect and independent journal replays gave `same` for each case. The guest was stopped normally. |
+
+`step7-review-controls.py RUN_DIR` rechecked the original consumer filter,
+the content hashes, the runtime values and the repair records. It added
+the independent comparisons and procedure files to
+`reviewed-candidates.json` alongside the original `candidate-labels.json`.
+`make eval-review EVAL_LABELS=RUN_DIR/reviewed-candidates.json` replayed
+2 of 83 cases and returned 2. Its JSON report is `pilot-review.json`.
+All 81 other cases were missing. All 13 checker groups still need
+breaking-case coverage. `make eval-freeze` on the same candidate returned
+2 and produced no published labels. These two controls establish 2.4%
+case coverage. Step 7 remains open. Cases involving access loss or
+permission exposure still need case-specific recorded evidence.
+
+Local verification passed with `make fmt vet build`,
+`CGO_ENABLED=0 go test -count=1 ./...`, `make lab-test` and
+`git diff --check`. All nine Go packages and all 561 Python lab tests
+passed, along with the guest shell syntax checks. This change added
+13 review and freeze tests and one check that the journal CLI preserves
+the selected diagnostic filter for replay. The integration transcript is
+`local-checks.log` in the pilot evidence directory.

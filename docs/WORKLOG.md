@@ -48,8 +48,8 @@ after every step. For the full history, decisions and recovery guide see
   access-loss transcripts and harmless exposure fixture alongside the live
   UEFI service tests. Step 6 passed the archived boot replays, QMP snapshot
   experiment and authenticated reboot check. Eight of 17 steps are complete.
-  Step 7 is the first catalogue evidence run. The live catalogue and accuracy report
-  are outstanding. See the [change and test log](CHANGE_AND_TEST_LOG.md).
+  Step 7 is in progress. Two benign UEFI cases have measured candidate labels.
+  The other 81 labels and the accuracy report are outstanding. See the [change and test log](CHANGE_AND_TEST_LOG.md).
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
   an exception to the one-binary and dependency rules.
@@ -3808,3 +3808,13 @@ failed-unit list confirmed the reboot. The lab suite passed all 547 tests.
 The [change and test log](CHANGE_AND_TEST_LOG.md) records the measured SSH
 timings, the rejected first control and the archived BIOS and UEFI evidence.
 Step 7 is next, followed by step 8. Step 9's scorer is already implemented.
+
+## 2026-12-01 — M6 step 7 started
+
+The UEFI pilot measured `hosts-gateway-name` and `sysctl-swappiness`.
+Both behaved as intended and recovered to their original values with
+healthy owner access. The evidence review replayed both as `same` and
+reported 81 missing labels. All 13 checker groups still need coverage.
+The freeze command correctly stopped before publishing. The
+[change and test log](CHANGE_AND_TEST_LOG.md) identifies the commands,
+candidate labels, raw windows and coverage report. Step 7 remains open.
