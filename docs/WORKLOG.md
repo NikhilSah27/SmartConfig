@@ -6,7 +6,7 @@ after every step. For the full history, decisions and recovery guide see
 
 ## Now
 
-**Where things stand (2026-11-30):**
+**Where things stand (2026-12-01):**
 - **M1 to M5 are done and tagged.** M5's tag `m5` is on `8f91158`.
 - **This VM runs the package,** `smartconfig` `0.5.99+git75…9f017ab`
   (the round's build). Its scd runs from `/usr/lib/systemd/system`,
@@ -46,9 +46,9 @@ after every step. For the full history, decisions and recovery guide see
   `sc check --tsv` for the evaluation runner. Step 4 adds authenticated guest setup and
   read-only boot evidence. Step 5 is complete. The owner accepted the
   access-loss transcripts and harmless exposure fixture alongside the live
-  UEFI service tests. Step 6 boot assessment passed the archived replays and
-  local integration checks. Its authenticated reboot recheck is in progress.
-  The live catalogue and accuracy report
+  UEFI service tests. Step 6 passed the archived boot replays, QMP snapshot
+  experiment and authenticated reboot check. Eight of 17 steps are complete.
+  Step 7 is the first catalogue evidence run. The live catalogue and accuracy report
   are outstanding. See the [change and test log](CHANGE_AND_TEST_LOG.md).
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
@@ -3799,3 +3799,12 @@ snapshot probe saved and loaded the disk and vars together. All 547
 Python lab tests and the local integration checks passed. The first live
 BIOS reboot request lost its SSH acknowledgment. The guest timer and fresh
 recheck are recorded in the [change and test log](CHANGE_AND_TEST_LOG.md).
+
+## 2026-12-01 — M6 step 6 verified
+
+The revised guest reboot request was acknowledged on a clean BIOS control.
+A subsequent authenticated boot ID, a bounded replay and the guest's
+failed-unit list confirmed the reboot. The lab suite passed all 547 tests.
+The [change and test log](CHANGE_AND_TEST_LOG.md) records the measured SSH
+timings, the rejected first control and the archived BIOS and UEFI evidence.
+Step 7 is next, followed by step 8. Step 9's scorer is already implemented.

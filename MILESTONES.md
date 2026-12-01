@@ -19,7 +19,8 @@
 Current: **M6 is under way.** The first 13 commits and step 2
 (`sc check --tsv`) are integrated. Step 4 provides authenticated guest
 access and read-only boot evidence. Step 5 is complete with the approved fixture and transcript coverage.
-Seven of the 17 M6 steps are complete (0–5 and 9). Step 6 is in live reboot verification. See
+Step 6 verified the boot assessor against archived failures and a fresh authenticated reboot.
+Eight of the 17 M6 steps are complete (0–6 and 9). Step 7 is next. See
 [the evaluation plan](docs/M6_PLAN.md).
 
 M5 is done (tag `m5` on `8f91158`, 2026-10-09). Plan

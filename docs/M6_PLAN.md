@@ -787,6 +787,12 @@ access-loss observations and a harmless exposure marker alongside live
 service and recovery checks. The [change and test log](CHANGE_AND_TEST_LOG.md)
 records the measurements and review findings.
 
+Step 6 passed on 2026-12-01. The lab replayed the missing-device pair
+and retry cases, recovered a multi-user transition from an archived BIOS
+journal, verified a normal guest reboot, and saved and loaded a small
+UEFI snapshot. The [change and test log](CHANGE_AND_TEST_LOG.md) records
+the controls, commands and outcomes.
+
 Reviews: one reviewer at the end of each of chunks A to D. A multi-agent
 final review before the tag, which I ask you about first (question 8).
 

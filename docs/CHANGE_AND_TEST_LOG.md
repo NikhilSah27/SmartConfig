@@ -172,3 +172,40 @@ writable nodes when the vars copy is qcow2.
 | First BIOS reboot smoke | The guest entered emergency mode after a lab UEFI-device timeout, then recovered. A fresh SSH login, sudo and the failed-unit check all passed. Its serial evidence still classified the control as inconclusive. The initial immediate reboot implementation lost SSH with exit 255 before acknowledgment. The revised request uses a transient guest timer tied to the observed boot ID. |
 | Local integration | `make fmt vet build`, `CGO_ENABLED=0 go test -count=1 ./...`, `make race lab-test m1-compat deb`, `file bin/sc` and `./scripts/smoke-store.sh` all passed. All nine Go packages passed the regular suite. The race run passed, with eight unchanged packages served from Go's cache. All 547 Python lab tests passed, as did the shell syntax checks, M1 store compatibility, static build, Debian package build and temporary-store round trip. |
 | `PYTHONPATH=lab python3 ~/smartconfig-work/m6/scratch/tools/step6-target-replay.py` | A 128-byte early serial slice contained no login prompt. The 487 PID 1 records from the matching archived BIOS boot included the multi-user target transition. The result was `up`. This checks missing serial coverage on a real boot using a deliberately shortened serial recording. |
+
+## 2026-12-01 — M6 step 6 live reboot verification
+
+The implementation commit `d7fb345` passed CI, including fresh root and
+regular-user tests, the race detector, the static build, store smoke and
+package checks. [CI run 46540984393](https://github.com/NikhilSah27/SmartConfig/actions/runs/46540984393).
+
+A fresh BIOS guest (`20261130T235606Z-up-bios-592eec4`) had no emergency
+marker or device timeout, authenticated as the owner, passed sudo and had
+zero failed units. It acknowledged the timer and QEMU recorded a guest
+reset. A second owner SSH session returned boot ID
+`3acc8b2c-288c-4da1-ba72-4cb85368b3e6` instead of the control ID
+`1f357bab-fcee-4e2f-aa6e-7cca091edca1`. The new boot also had zero failed
+units. A replay starting immediately after the serial restart message
+(bytes 84152–140774, exclusive end) reported `up` against its control.
+
+The smoke harness originally gave its SSH readiness probe eight seconds.
+Two successful independent observations took 13.9 and 14.7 seconds.
+The guest was stopped after the independent confirmation. The scratch
+harness now calls the regular authenticated health probe directly, with its
+60-second command timeout and the lab's overall boot budget. The source is
+`~/smartconfig-work/m6/scratch/tools/step6-reboot-smoke.py`. The initial
+live runs, independent replay and snapshot and integration checks are in
+`~/smartconfig-work/m6/logs/step6-*.log`.
+
+The corrected harness then passed end to end on a fresh BIOS overlay from
+`d7fb345`. Both authenticated health checks had working SSH and sudo, no
+sudo warning and zero failed units. The control boot ID was
+`b6f14fdc-1a94-4b9b-8bda-2c6ec4f5b405`. The reboot ID was
+`7ea6f6f4-f3ff-496a-ac4e-5b58e03c5654`. QEMU recorded the guest reset.
+Replaying the new boot's serial interval [78675, 134637) gave `up`.
+The live command was
+`PYTHONPATH=lab python3 ~/smartconfig-work/m6/scratch/tools/step6-reboot-smoke.py`,
+followed by
+`PYTHONPATH=lab python3 ~/smartconfig-work/m6/scratch/tools/step6-verify-reboot.py`.
+Both ran from the repository root. M6 now has eight completed steps of 17
+(0–6 and 9). Step 7's catalogue run and label review are outstanding.
