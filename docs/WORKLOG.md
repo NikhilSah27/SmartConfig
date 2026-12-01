@@ -3853,3 +3853,12 @@ missing labels. The private evidence is in
 `~/smartconfig-work/signoff/eval-20261201T153151Z-batch3-Rhdk/`.
 See the [change and test log](CHANGE_AND_TEST_LOG.md) for the procedures,
 commands, results and limitations.
+
+## 2026-12-01 — M6 readiness review
+
+Step 7 remains active at 17 of 83 measured cases. The review checked all
+17 implementation steps against the plan and corrected the earlier step
+9 scorer. Its report now distinguishes partial coverage, validates the
+guest identity, and counts actual prevention and recording decisions.
+The [change and test log](CHANGE_AND_TEST_LOG.md) records each step's
+readiness, the regression tests and the outstanding evaluation run.

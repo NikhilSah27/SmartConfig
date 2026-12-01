@@ -19,7 +19,9 @@ What the sc-side run gives, one record per incident:
   decision: "saved", "refused" (an added blocker or error, at end of
             input) or "unchanged".
   A surface the incident is not scored on (incidents.surfaces) is left
-  out. "asked": sc restore asked before it wrote (and the harness then
+  out. Optional surface_context holds the observed in_scope, dir_exists
+  and edit_mode inputs to incidents.surfaces when they differ from its defaults.
+  "asked": sc restore asked before it wrote (and the harness then
   restored with --force).
 
   score     the measures, as data
@@ -27,7 +29,9 @@ What the sc-side run gives, one record per incident:
 
 Python 3 standard library only.
 """
+import incidents
 import oracle
+import vm
 
 RANK = {"none": 0, "warning": 1, "error": 2, "blocker": 3}
 TRUTHS = ("blocker", "error", "warning")
@@ -39,18 +43,28 @@ def highest(added):
     return max((f["severity"] for f in added), key=RANK.__getitem__, default="none")
 
 
-def score(incs, labels, results):
+def score(incs, labels, results, *, guest=None):
     """The measures of plan 6.2 over the labelled incidents. INCS: the
     set (incidents.load_all); LABELS: labels.json; RESULTS: the sc-side
     run's records. An incident with no usable label is not scored: it is
     listed under "unlabelled" with the reason (oracle.stale), and so is a
-    labelled one with no result."""
-    by_id = {r["id"]: r for r in results}
-    unusable = oracle.stale(labels, incs, labels.get("image_sha256"), labels.get("provision_rev"),
-                            labels.get("profile"))
+    labelled one with no result. GUEST is the independently recorded identity
+    of the evaluated guest and defaults to the pinned lab configuration."""
+    if guest is None:
+        conf = vm.load_conf()
+        guest = {"image_sha256": conf["IMAGE_SHA256"], "provision_rev": conf["PROVISION_REV"], "profile": oracle.PROFILE}
+    by_id = {}
+    for result in results:
+        key = result["id"]
+        if key in by_id:
+            raise ValueError(f"duplicate result for {key}")
+        by_id[key] = result
+    unusable = oracle.stale(labels, incs, guest["image_sha256"], guest["provision_rev"], guest["profile"])
+    complete_controls = 0
     s = {"catch": {}, "agreement": {}, "lines": {}, "false_alarms": {}, "disagree": [], "restore": {},
          "misses": [], "unexpected_same": {}, "unlabelled": {}, "scored": 0, "harmless": 0,
-         "guest": {k: labels.get(k) for k in ("image_sha256", "provision_rev", "profile")}}
+         "guest": dict(guest), "partial": {}, "watcher": {"measured": 0, "recorded": 0},
+         "breaking_edits": {"saved": 0, "refused": 0, "unchanged": 0}}
     for surface in FINDING_SURFACES:
         s["catch"][surface] = {t: {"n": 0, "at_or_above": 0, "any": 0} for t in TRUTHS}
         s["agreement"][surface] = {"right": 0, "over": 0, "under": 0, "missed": 0}
@@ -69,6 +83,18 @@ def score(incs, labels, results):
         truth = labels["labels"][i]
         sev = truth["severity"]
         surf = r["surfaces"]
+        context = r.get("surface_context", {})
+        if (not isinstance(context, dict) or context.keys() - {"in_scope", "dir_exists", "edit_mode"}
+                or any(type(context[k]) is not bool for k in ("in_scope", "dir_exists") if k in context)
+                or ("edit_mode" in context and type(context["edit_mode"]) is not int)):
+            raise ValueError(f"invalid surface context for {i}")
+        expected = incidents.surfaces(inc, **context)
+        if set(surf).difference(expected):
+            raise ValueError(f"inapplicable surface recorded for {i}")
+        if not surf:
+            s["unlabelled"][i] = "no measured surface"
+            continue
+        missing = [k for k in expected if k not in surf]
         got = {k: highest(surf[k]["added"]) for k in FINDING_SURFACES if k in surf}
         if inc.get("harmless") and (truth["outcome"] != "same" or sev != "none"):
             s["unlabelled"][i] = "harmless control had a measured effect; review the evidence"
@@ -76,9 +102,25 @@ def score(incs, labels, results):
         if inc.get("harmless") and not got:
             s["unlabelled"][i] = "no measured finding surface for the harmless control"
             continue
+        if "edit" in surf:
+            decision = surf["edit"].get("decision")
+            if decision not in s["breaking_edits"]:
+                raise ValueError(f"invalid editor decision for {i}")
+            if truth["outcome"] != "same":
+                s["breaking_edits"][decision] += 1
+        if "scd" in surf:
+            recorded = surf["scd"].get("recorded")
+            if type(recorded) is not bool:
+                raise ValueError(f"invalid watcher observation for {i}")
+            s["watcher"]["measured"] += 1
+            s["watcher"]["recorded"] += recorded
+        if missing:
+            s["partial"][i] = missing
         s["scored"] += 1
         if inc.get("harmless"):
             s["harmless"] += 1
+            if not any(k in FINDING_SURFACES for k in missing):
+                complete_controls += 1
             for k, h in got.items():
                 if h != "none":
                     s["false_alarms"][k][h] += 1
@@ -108,8 +150,10 @@ def score(incs, labels, results):
         if len(set(got.values())) > 1:
             s["disagree"].append({"id": i, "highest": dict(sorted(got.items()))})
         if "restore" in surf:
+            if type(surf["restore"].get("healthy")) is not bool:
+                raise ValueError(f"invalid restore health for {i}")
             restore["n"] += 1
-            restore["healthy"] += bool(surf["restore"]["healthy"])
+            restore["healthy"] += surf["restore"]["healthy"]
             if surf["restore"].get("asked"):
                 restore["asked"].append(i)
             if not surf["restore"]["healthy"]:
@@ -117,11 +161,13 @@ def score(incs, labels, results):
     # Goal 4: no harmless incident gets an added finding at error or blocker.
     controls = sum(bool(inc.get("harmless")) for inc in incs)
     if any(fa["error"] or fa["blocker"] for fa in s["false_alarms"].values()):
-        s["goal4"] = False
-    elif controls and s["harmless"] == controls:
-        s["goal4"] = True
+        s["catalogue_false_alarm_pass"] = False
+    elif controls and complete_controls == controls:
+        s["catalogue_false_alarm_pass"] = True
     else:
-        s["goal4"] = None
+        s["catalogue_false_alarm_pass"] = None
+    # The catalogue can disprove goal 4. Passing also needs step 10's neutral mutants.
+    s["goal4"] = False if s["catalogue_false_alarm_pass"] is False else None
     return s
 
 
@@ -137,6 +183,24 @@ def report(s):
         (g["image_sha256"] or "?")[:12], g["provision_rev"], g["profile"]),
         "Scored: %d incidents (%d harmless); not scored: %d (listed at the end)." % (
             s["scored"], s["harmless"], len(s["unlabelled"])), ""]
+    edits = s["breaking_edits"]
+    out += ["## Prevention and recording", ""]
+    measured_edits = sum(edits.values())
+    if measured_edits:
+        out.append(f"For incidents with a measured adverse effect, {edits['refused']} of {measured_edits} measured edits were refused before saving.")
+    else:
+        out.append("No editor decisions were measured for incidents with an adverse effect.")
+    watcher = s["watcher"]
+    if watcher["measured"]:
+        out.append(f"The watcher recorded {watcher['recorded']} of {watcher['measured']} measured changes.")
+    else:
+        out.append("No watcher observations were supplied.")
+    out.append("")
+    if s["partial"]:
+        out += ["## Missing applicable measurements", "",
+                "The per-surface counts include the measurements available for these incidents.", ""]
+        out.extend("- %s: %s" % (key, ", ".join(missing)) for key, missing in sorted(s["partial"].items()))
+        out.append("")
     out += ["## Catch rate", "", "Of the incidents whose truth is at each severity, how many each surface "
             "flagged at that severity or higher, and at all.", "",
             "| Surface | blocker | error | warning |", "|---|---|---|---|"]
@@ -154,7 +218,8 @@ def report(s):
         ln = s["lines"][k]
         out.append("- %s: %s" % (k, _pct(ln["named"], ln["caught"])))
     out += ["", "## False alarms", "", "Harmless incidents with a finding the change added, by its severity. "
-            "Goal 4 (none at error or blocker): **%s**." % {True: "holds", False: "fails", None: "inconclusive"}[s["goal4"]], "",
+            "Catalogue controls **%s**. The full goal also covers neutral mutants." %
+            {True: "pass", False: "fail", None: "are inconclusive"}[s["catalogue_false_alarm_pass"]], "",
             "| Surface | warning | error | blocker |", "|---|---|---|---|"]
     for k in FINDING_SURFACES:
         fa = s["false_alarms"][k]

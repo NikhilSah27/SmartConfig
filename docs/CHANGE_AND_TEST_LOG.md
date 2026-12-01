@@ -424,3 +424,49 @@ The full local verification after the live runs used
 `make lab-test` and `git diff --check`. All nine Go packages and all
 564 Python lab tests passed, along with the guest shell syntax checks.
 The transcript is `local-checks.log` under `RUN`.
+
+## 2026-12-01 — M6 readiness review and scorer corrections
+
+Reviewed the 17 steps in section 9 of the M6 plan against main at
+`f673758`, the repository commands, and the latest private candidate
+set. The owner needs an empirical report showing which harmful edits sc
+actually prevents, false alarms, missed cases, severity agreement and
+repair health. The catalogue alone establishes guest outcomes. SmartConfig
+measurements on those same cases supply the other half of the comparison.
+
+| Steps | Readiness and remaining evidence |
+| --- | --- |
+| 0–3 | Plan, loader, TSV interface and 83-entry catalogue are in place. |
+| 4–6 | The server profile, effect measurements and boot assessor have signed-off tests. Step 5 includes the approved recorded observations and harmless exposure fixture. |
+| 7 | In progress. The candidate set replays 17 cases, including all 15 harmless controls. All 13 checker groups still need breaking-case coverage. Complete case evidence, a reproducible truth run and the frozen label set remain outstanding. The Makefile currently exposes `eval-review` and `eval-freeze`; `eval-truth` is a planned entry point. |
+| 8 | The sc-side run and its input contract are specified. Its driver, `make eval`, fake-guest test and live end-to-end check remain outstanding. The agreed sequence puts this after step 7. |
+| 9 | The scorer and Markdown renderer exist and have fixture tests. The audit found the reporting defects described below. Real baseline results belong to step 13. |
+| 10 | The deterministic mutant generator and fixture tests exist. Running those cases and measuring robustness and neutral false alarms depends on step 8. |
+| 11–12 | Turning the existing fstab rescue test into a general rescue test needs fresh packaged runs in both firmware modes. The UEFI rescue evaluation needs the failure paths identified from step 7. |
+| 13–14 | Produce the baseline from measured results, then triage named misses and severity disagreements with the owner. |
+| 15–16 | Final evaluation docs, review, sign-off runs and the M6 tag follow the baseline and triage. |
+
+The initial eight-module Python suite passed 180 tests. Additional fixtures
+reproduced a partial clean control being accepted as a false-alarm pass,
+duplicate results hiding earlier observations and guest identity being
+checked against the labels' own metadata. The scorer now uses an
+independent guest identity, rejects duplicate records, lists applicable
+surfaces missing from partial results, and keeps the catalogue verdict
+separate from goal 4, which also depends on neutral mutants. Observed
+false alarms still fail the goal immediately. The report now counts actual
+editor refusals and watcher recordings. Invalid editor decisions and
+non-boolean watcher or restore-health observations are rejected.
+
+The new checks initially failed against the previous behavior, then
+`PYTHONPATH=lab python3 -m unittest test_score` passed all 18 tests.
+`make eval-review` against the third batch's reviewed candidates returned
+2 with exactly 66 missing labels and 17 usable records. No new VM trial
+or catalogue label was needed for this scorer fix.
+
+Two further tests covered malformed applicability data and an explicitly
+identified archived guest. All 20 scorer tests passed. Full local
+verification passed with `make fmt vet build`,
+`CGO_ENABLED=0 go test -count=1 ./...`, `make lab-test` and
+`git diff --check`. All nine Go packages and all 572 Python lab tests
+passed. The transcripts are in
+`~/smartconfig-work/m6/logs/readiness-1mU8pO/`.
