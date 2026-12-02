@@ -600,3 +600,82 @@ no label file. Both guest processes exited.
 `CGO_ENABLED=0 go test -count=1 ./...`. `make lab-test` passed 572
 Python tests and the guest shell syntax checks, and `git diff --check`
 passed. The output is in `$RUN/local-checks.log`.
+
+## 2026-12-01 — M6 step 7, fstab line endings
+
+The private run directory is `/home/vboxuser/smartconfig-work/signoff/eval-20261201T222209Z-batch6-1wxH`. This trial uses the catalogue's
+newline replacement on a disposable UEFI guest. It records the file
+bytes and permissions, the six fields of each parsed entry, and the
+live root, boot and EFI mounts. It measures reload and mount exit
+status, consumer diagnostics, a normal reboot with the edit in place
+and restoration of the original bytes and permissions.
+
+The command `PYTHONPATH=lab python3 "$RUN/parser_check.py"` applied the
+catalogue change to a temporary copy of the committed fixture. The LF
+and CRLF copies gave identical six-field records for all three mounts
+in findmnt. The host fixture check contributes no guest label.
+`PYTHONPATH=lab python3 "$RUN/test_format_evidence.py"` passed the
+byte-for-byte and journal source checks. The initial review replayed
+all 21 earlier cases.
+
+Paused at the owner's request during the first guest's reboot. The
+123 focused lab tests and two evidence tests passed. Reloading the
+three CRLF entries returned 0, and the parsed entries and actual mounts
+matched the control. A reboot marker was captured before the pause.
+Post-boot login, mount checks and repair remain outstanding. The guest
+and runner were stopped and the queued regression suite was cancelled.
+The private batch contains the first trial and the retained disk,
+firmware variables and serial trace in `paused-guest/`. The complete
+three-layer disk chain is present and `qemu-img check` passed. Coverage
+remains 21 of 83. The workspace resume notes give the fresh-trial command.
+
+At the owner's request, a diskless hardware acceleration probe ran
+`qemu-system-x86_64 -machine q35 -accel kvm -nodefaults -display none -nic none -S -qmp stdio`.
+At 23:05 UTC QEMU exited 1 during KVM initialization. The binary lists
+KVM support, but this VirtualBox VM had no `/dev/kvm` and advertised
+neither VMX nor SVM. The output is in `$RUN/kvm-probe.json`. The
+interrupted fstab trial remains paused.
+
+## 2026-12-02 — KVM available inside the VirtualBox development VM
+
+Ubuntu now exposes Intel VMX and a usable `/dev/kvm`. A diskless Q35
+probe using `qemu-system-x86_64 -machine q35 -accel kvm` ran as
+`vboxuser`. QMP `query-kvm` returned both `present` and `enabled`.
+A second KVM guest executed a test instruction sequence and wrote 42
+to the QEMU debug-exit device, producing the expected process exit 85.
+The default CPU model warned about the AMD SVM feature on this Intel
+guest. Both checks succeeded. The full record is in batch 6's
+`kvm-probe-20261202T152752Z.json`. This probe used no lab disk. The
+fstab trial remains paused and the lab launcher still selects TCG.
+
+## 2026-12-02 — KVM launcher and completed fstab line-ending trial
+
+The lab defaults to TCG and accepts `SC_LAB_ACCEL=kvm` to run with
+hardware acceleration and the host CPU model. Invalid values raise a
+lab error. The new argument-selection test failed on the old launcher
+for both firmware modes and for an invalid setting. After the change,
+`PYTHONPATH=lab python3 -m unittest discover -s lab -p test_lab.py -k test_qemu`
+passed five tests. The outputs are in `kvm-red.log` and `kvm-green.log`.
+
+The fresh second attempt ran with
+`flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 -u "$RUN/launch.py"`.
+The live QEMU process held `/dev/kvm`, a VM descriptor and two vCPU
+descriptors, recorded in `fstab-crlf/attempt-2/qemu-accel.json`.
+Time from QEMU start to the first healthy SSH and sudo sample fell
+from 387.3 seconds to 30.7 seconds across the two attempts. This is
+one observation per accelerator on separate days. The reboot with the
+edited file regained authenticated access after 30.1 seconds.
+
+All three fstab entries with CRLF line endings produced the original
+six parsed fields and the same live root, boot and EFI mounts. Reload
+and mount returned 0. Both phases replayed as `same`. The original file
+bytes, mode, ownership and healthy guest state were verified after
+repair. `bash "$RUN/replay-batch.sh"` found 22 usable cases of 83
+(26.5%) and 61 missing. Twelve groups remain below their minimum.
+The incomplete freeze returned 2. The accepted trial is in attempt 2.
+
+All five QEMU launcher tests also passed with `SC_LAB_ACCEL=kvm` in
+the caller environment. The local regression run passed `make fmt vet build`,
+all nine Go packages under `CGO_ENABLED=0 go test -count=1 ./...`, and
+`make lab-test` with 573 Python tests and guest shell syntax checks.
+The full transcript is in `$RUN/local-checks.log`.

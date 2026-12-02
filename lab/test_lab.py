@@ -1428,6 +1428,23 @@ class TestVm(unittest.TestCase):
                      "unattended-upgrades.service", "snapd.service"):
             self.assertIn(unit, units)
 
+    def test_qemu_accelerator_selection(self):
+        conf = vm.load_conf()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("SC_LAB_ACCEL", None)
+            args = vm.qemu_args(conf, "bios", 2299, "sclab-test", "disk.qcow2")
+            self.assertEqual(args[args.index("-accel") + 1], "tcg")
+            os.environ["SC_LAB_ACCEL"] = "kvm"
+            for mode in ("bios", "uefi"):
+                with self.subTest(mode=mode):
+                    args = vm.qemu_args(conf, mode, 2299, "sclab-test", "disk.qcow2", "VARS.fd")
+                    self.assertEqual(args[args.index("-accel") + 1], "kvm")
+                    self.assertEqual(args[args.index("-cpu") + 1], "host")
+            os.environ["SC_LAB_ACCEL"] = "unrecognized"
+            with self.assertRaisesRegex(vm.LabError, "SC_LAB_ACCEL"):
+                vm.qemu_args(conf, "bios", 2299, "sclab-test", "disk.qcow2")
+
+    @mock.patch.dict(os.environ, {"SC_LAB_ACCEL": "tcg"})
     def test_qemu_args(self):
         conf = vm.load_conf()
         for mode, seed in (("uefi", None), ("bios", None), ("uefi", "http://10.0.2.2:8642/")):

@@ -10,8 +10,10 @@ below are the step 11 design's (docs/WORKLOG.md links it).
 
 Dev only: Python 3 standard library and POSIX sh, never shipped. The VM
 runs are not in CI; the unit tests are, through `go test` (`TestLabPython`
-in `cmd/sc`). No sudo, no KVM, no host networking changes: QEMU runs under TCG as
-you, with user networking and ssh forwarded from 127.0.0.1 only. Nothing
+in `cmd/sc`). QEMU runs as your user with TCG by default. If your user can
+access `/dev/kvm`, set `SC_LAB_ACCEL=kvm` to use hardware acceleration
+with the host CPU model. An explicit KVM run fails if KVM is unavailable.
+Both modes use user networking and forward SSH from 127.0.0.1 only. Nothing
 outside the lab cache and `bin/` is touched, but for one empty lock file,
 `$XDG_RUNTIME_DIR/smartconfig-lab.lock` (a tmpfs of yours, gone at
 logout): it keeps the lab to one command per user whatever the cache.

@@ -2,7 +2,7 @@
 """vm.py: the machine side of the SmartConfig QEMU rescue lab (M4 step 11).
 
 The cache, the pinned cloud image, the lab key, the reference image
-(provisioning), per-run overlays, QEMU under TCG, a QMP client, the lock
+(provisioning), per-run overlays, QEMU, a QMP client, the lock
 that allows one VM at a time, ssh and scp, and gc. lab/e2e.py imports it.
 The command line is for setup and debugging:
 
@@ -18,7 +18,7 @@ The command line is for setup and debugging:
   vm.py gc [--keep N] [-n]     remove old runs, stale reference images, .part files
 
 Everything lives in the cache, ${SC_LAB_CACHE:-${XDG_CACHE_HOME:-~/.cache}/
-smartconfig-lab}. No sudo, no KVM, nothing on the host outside the cache.
+smartconfig-lab}. TCG is the default. Set SC_LAB_ACCEL=kvm to request KVM.
 Python 3 standard library only; dev use only, never shipped.
 """
 import argparse
@@ -1099,15 +1099,20 @@ def _qemu_opt(value):
 
 
 def qemu_args(conf, mode, ssh_port, name, disk, vars_path=None, seed_url=None):
-    """The QEMU command line (design section 5): q35 under TCG, paused (-S),
+    """The QEMU command line (design section 5): q35, paused (-S),
     serial and QMP on unix sockets serial.sock and qmp.sock in QEMU's working
     directory, ssh forwarded from 127.0.0.1 only. uefi: OVMF CODE read-only
     plus vars_path, no display adapter. bios: SeaBIOS and a VGA adapter.
     seed_url adds the NoCloud seed for provisioning."""
     if mode not in MODES:
         raise LabError("mode must be uefi or bios, not %r" % mode)
-    a = [conf["QEMU"], "-name", name, "-machine", "q35", "-accel", "tcg",
+    accel = os.environ.get("SC_LAB_ACCEL", "tcg")
+    if accel not in ("tcg", "kvm"):
+        raise LabError("SC_LAB_ACCEL must be tcg or kvm, got %r" % accel)
+    a = [conf["QEMU"], "-name", name, "-machine", "q35", "-accel", accel,
          "-smp", str(conf.int("SMP")), "-m", str(conf.int("MEM")), "-S"]
+    if accel == "kvm":
+        a += ["-cpu", "host"]
     disk_opts = "if=virtio,format=qcow2"
     if mode == "uefi":
         if not vars_path:

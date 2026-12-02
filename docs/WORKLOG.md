@@ -6,7 +6,7 @@ after every step. For the full history, decisions and recovery guide see
 
 ## Now
 
-**Where things stand (2026-12-01):**
+**Where things stand (2026-12-02):**
 - **M1 to M5 are done and tagged.** M5's tag `m5` is on `8f91158`.
 - **This VM runs the package,** `smartconfig` `0.5.99+git75…9f017ab`
   (the round's build). Its scd runs from `/usr/lib/systemd/system`,
@@ -48,9 +48,9 @@ after every step. For the full history, decisions and recovery guide see
   access-loss transcripts and harmless exposure fixture alongside the live
   UEFI service tests. Step 6 passed the archived boot replays, QMP snapshot
   experiment and authenticated reboot check. Eight of 17 steps are complete.
-  Step 7 is in progress. Twenty-one of 83 cases have independently replayed
+  Step 7 is in progress. Twenty-two of 83 cases have independently replayed
   candidate labels, including all 15 designated harmless controls. Udev
-  meets its coverage minimum. The remaining 62 cases need measurements
+  meets its coverage minimum. The remaining 61 cases need measurements
   before the accuracy run. See the [change and test log](CHANGE_AND_TEST_LOG.md).
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
@@ -3886,3 +3886,13 @@ cleared both diagnostics, and each guest passed its recovery checks.
 The evidence replayed as `changed` in both phases for both cases. Udev
 now has two verified breaking cases and one harmless control. Twelve
 other groups still need coverage. See the [change and test log](CHANGE_AND_TEST_LOG.md).
+
+## 2026-12-02 — KVM trial and fstab line endings
+
+The first complete KVM evaluation measured `fstab-crlf` as `same`
+at reload and boot. The mount table and all three live mounts matched
+the control, and repair restored the original file bytes and permissions.
+This case reaches 22 of 83 verified labels. The same guest profile
+reached its first healthy SSH and sudo sample in 30.7 seconds with KVM
+and 387.3 seconds under TCG in the earlier attempt. The lab now accepts
+`SC_LAB_ACCEL=kvm` for subsequent hardware-accelerated runs.
