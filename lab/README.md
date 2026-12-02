@@ -435,6 +435,15 @@ the recording accepted by `boot_assess.py replay`. A repair snapshot needs
 a valid boot ID. After a reboot its ID must differ from the earlier
 control boot on that overlay. Each case can cite
 additional files, including checks of the file and runtime value after repair.
+For UEFI GRUB configuration edits that take effect at boot, cite a separate
+serial capture for every control and observed boot with functional measurements.
+The default filenames are `control-boot.raw` and `observed-boot.raw`.
+For a second trial, set `serial_file` on each side to its unique cited filename.
+Each file contains exactly the bytes from its half-open `console_bytes` interval.
+On successful boots the reviewer compares GRUB syntax errors between Ubuntu's
+EFI loader startup and the Linux EFI stub loading the initrd. A new diagnostic
+without a recognized syntax error, or missing firmware coverage, requires review.
+
 For each functional journal comparison, cite the raw `control.jsonl` and
 `observed.jsonl` windows. If a comparison uses different filenames or
 selects specific lower-priority messages, record `control_file`,

@@ -102,6 +102,37 @@ class ReviewTests(unittest.TestCase):
         (folder / "control.jsonl").write_text(json.dumps(dict(marker, UNIT="unrelated.service")))
         self.assertEqual(self.report()["usable"], 1)
 
+    def test_firmware_replay_requires_matching_raw_serial_and_byte_count(self):
+        raw = self.run / "observed-boot.raw"
+        raw.write_bytes(b"error: syntax error.\r\n")
+        size = raw.stat().st_size
+        record = dict(console=label_review.vm.plain_text(raw.read_bytes()), console_bytes=[75, 75 + size])
+        label_review.check_raw_console(record, raw)
+        for invalid in (dict(record, console="other"), dict(record, console_bytes=[75, 76])):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                label_review.check_raw_console(invalid, raw)
+
+    def test_firmware_review_refuses_a_copy_of_the_control_for_another_boot(self):
+        inc = dict(self.incs[1], id="menu", path="/boot/grub/custom.cfg", applies="boot")
+        self.add_case(inc)
+        folder = self.run / "menu"
+        record = self.labels["labels"]["menu"]
+        raw = (b'BdsDxe: starting Boot0007 "Ubuntu" from HD(15)/\\EFI\\ubuntu\\shimx64.efi\r\n'
+               b'EFI stub: Loaded initrd from LINUX_EFI_INITRD_MEDIA_GUID device path\r\nsclab login: ')
+        (folder / "control-boot.raw").write_bytes(raw)
+        (folder / "observed-boot.raw").write_bytes(raw)
+        size = len(raw)
+        meta = json.loads((folder / "control-boot.json").read_text())
+        (folder / "control-boot.json").write_text(json.dumps(dict(meta, serial_bytes=size)))
+        data = json.loads((folder / "boot.json").read_text())
+        for index, side in enumerate(("control", "attempt")):
+            data["trials"][0][side].update(console_bytes=[index * size, (index + 1) * size],
+                                           console=label_review.vm.plain_text(raw))
+        (folder / "boot.json").write_text(json.dumps(data))
+        paths = [self.run / name for name in record["evidence"]] + [folder / "observed-boot.raw"]
+        with self.assertRaisesRegex(ValueError, "reused raw"):
+            label_review.replay(inc, record, paths)
+
     def test_counts_measured_outcomes(self):
         r = self.report()
         self.assertTrue(r["ready"])

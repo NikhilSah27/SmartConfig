@@ -53,6 +53,14 @@ def check_journals(data, evidence):
                 raise ValueError("same-boot journal windows overlap or lack timestamps")
 
 
+def check_raw_console(record, path):
+    raw = path.read_bytes()
+    start, stop = record["console_bytes"]
+    if stop - start != len(raw) or record["console"] != vm.plain_text(raw):
+        raise ValueError("boot transcript disagrees with its raw serial recording")
+    return hashlib.sha256(raw).digest()
+
+
 def replay(inc, record, paths):
     """Independently derive the phase and outcome from the cited transcripts."""
     def one(name):
@@ -83,11 +91,19 @@ def replay(inc, record, paths):
         boot = json.loads(one("boot.json").read_text())
         if any(trial["mode"] != "uefi" for trial in boot["trials"]):
             raise ValueError("catalogue boot used a different firmware")
+        serial_digests = set()
         for trial in boot["trials"]:
             if trial["control"]["run"] == control["run"]:
                 earlier_boots.add(effect.boot_id(trial["control"]["boot_id"]))
             if "measurements" in trial:
                 check_journals(trial["measurements"], one)
+                if boot_assess.reads_grub_config_at_boot(inc, trial):
+                    for side, default in (("control", "control-boot.raw"), ("attempt", "observed-boot.raw")):
+                        recording = trial[side]
+                        digest = check_raw_console(recording, one(recording.get("serial_file", default)))
+                        if digest in serial_digests:
+                            raise ValueError("reused raw serial capture across boots")
+                        serial_digests.add(digest)
         results.append(boot_assess.recorded(inc, boot))
     if any(r["outcome"] not in oracle.RANK for r in results):
         raise ValueError("a required phase replayed as inconclusive")

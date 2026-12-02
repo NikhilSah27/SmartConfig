@@ -46,6 +46,28 @@ ROOT_ERROR = re.compile(r"^ALERT! (.+?) does not exist\. Dropping to a shell!", 
 KERNEL_START = re.compile(r"^\[\s*0\.0+\]\s+Linux version ", re.M)
 
 
+UEFI_SHIM_START = re.compile(r'^BdsDxe: starting Boot[0-9a-f]+ "Ubuntu" from [^\n]*\\EFI\\ubuntu\\shimx64\.efi$', re.I | re.M)
+EFI_INITRD = re.compile(r"^EFI stub: Loaded initrd from LINUX_EFI_INITRD_MEDIA_GUID device path$", re.M)
+
+
+def reads_grub_config_at_boot(incident, trial):
+    return (trial["mode"] == "uefi" and incident["applies"] == "boot" and
+            any(fnmatch.fnmatchcase(incident["path"], pattern) for pattern in oracle.GRUB_FILES))
+
+
+def grub_console_errors(text):
+    """Read GRUB's diagnostics between the Ubuntu loader and Linux's EFI stub."""
+    for boundary in (KERNEL_START, LOGIN, MAINTENANCE, INIT, GRUB):
+        match = boundary.search(text)
+        if match:
+            text = text[:match.start()]
+    starts = list(UEFI_SHIM_START.finditer(text))
+    end = EFI_INITRD.search(text)
+    if len(starts) != 1 or end is None or starts[0].end() >= end.start():
+        raise ValueError("incomplete GRUB firmware console window")
+    return set(GRUB_ERROR.findall(text[starts[0].end():end.start()]))
+
+
 def identity(record):
     """Identify one nonempty half-open interval and its independently recorded boot, if known."""
     run, interval = record["run"], record["console_bytes"]
@@ -232,6 +254,14 @@ def recorded(incident, data):
                                "functional measurements belong to a different boot")
             seen = effect.observation(incident, dict(measurements, causal=False, runs=1))
             seen = dataclasses.replace(seen, phase="boot", causal=attributed_refusal(trial, cause), runs=len(trials))
+            if reads_grub_config_at_boot(incident, trial):
+                before = grub_console_errors(trial["control"]["console"])
+                after = grub_console_errors(trial["attempt"]["console"])
+                new_errors = after - before
+                if "syntax error." in new_errors:
+                    seen = dataclasses.replace(seen, messages=(*seen.messages, "GRUB: syntax error."))
+                elif new_errors:
+                    raise ValueError("unclassified new GRUB diagnostic")
             results.append(oracle.classify(seen))
         if any(result != results[0] for result in results):
             raise ValueError("functional boot observations disagree")

@@ -777,3 +777,40 @@ Command from the source checkout:
 `flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 "$RUN/speed-check/benchmark.py"`.
 The project plan specifies one VM at a time. Remote CI can run while the lab
 measures the next independent guest on an already verified source revision.
+
+## 2026-12-02 — Step 7 hostname aliases and optional GRUB menu
+
+Batch 8 used the installed-server profile on fresh KVM UEFI guests. Its private
+archive is `~/smartconfig-work/signoff/eval-20261202T163411Z-batch8-Aaqx`
+(`RUN` below). Section 5.1 calls for additional incidents where measured
+coverage falls short. All three original hosts cases had completed. Two new
+entries cover an invalid IPv6 literal and an alias after a comment marker.
+Each lookup used the files name service, succeeded on the control, exited 2
+after the edit and reboot, and returned its original address after repair.
+The original machine name and normal localhost lookup continued to work.
+
+In the original optional-menu case, GRUB printed a syntax error between the
+Ubuntu EFI loader starting and the Linux EFI stub loading the initrd. The control
+had no such error. Both boots reached multi-user operation with the same kernel,
+and the generated default menu was byte-identical across the trial. Removing
+the optional file restored the baseline. The old assessor missed a nonfatal
+firmware warning on successful boots. It now compares the two bounded firmware
+windows. The reviewer requires the raw bytes for each control and observed boot,
+checks the interval length and decoded transcript, and rejects reuse of the same
+capture. A new unclassified diagnostic alone leaves the result inconclusive.
+The replay measured `same` on edit and `changed` on boot.
+
+| Check | Result |
+| --- | --- |
+| From `lab/`, `python3 -m unittest test_incidents.TestCatalogue test_incidents.TestApplier` | 13 tests passed on the expanded catalogue. |
+| From the source root, `flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 -u "$RUN/launch.py"` and the same command with `"$RUN/optional-menu/launch.py"` | Two hostname trials completed. The optional-menu recorder retained the complete trial and stopped for an independent review of the firmware evidence. |
+| `PYTHONPATH=lab python3 "$RUN/optional-menu/review-menu.py"` and `bash "$RUN/replay-batch.sh"` | Three healthy repairs. 39 of 85 labels replayed, including 37 of the original 83. Freeze exited 2 with 46 missing and nine groups below minimum. |
+| From `lab/`, `python3 -m unittest test_boot_assess test_label_review test_incidents test_effect test_consumer_journal` | 126 passed. Regression tests first reproduced the missed firmware warning, acceptance of a copied capture and a false clean verdict on an unknown diagnostic. |
+| `make lab-test` | 576 Python tests and guest shell syntax passed. The earlier overlapping race run caught the duplicate-capture test during its red phase. The clean-tree regression command is `bash "$RUN/local-checks.sh"`. The rerun transcript is `local-checks-final.log`. |
+| `PYTHONPATH=lab python3 "$RUN/parser-checks.py"` | Native readers parsed five fstab copies. Netplan rejected two of five copies. GRUB's parser rejected the optional menu. None of these offline results was counted as a guest outcome. |
+| `flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 "$RUN/file-capacity-check.py"` | The unmodified guest used 928–960 file handles across ten samples, close to the catalogue setting of 1,000. The preflight collected baseline readings only. |
+
+The new candidate set cites 1,069 evidence files, fingerprinted with
+`PYTHONPATH=lab python3 "$RUN/checkpoint.py"`. The archive audit found no
+case-matched phase files for the outstanding 46 IDs in sign-off evidence, M6
+logs or the guest-run cache. Step 7 and the public accuracy run remain open.

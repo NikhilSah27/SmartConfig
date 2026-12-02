@@ -1,0 +1,24 @@
+{
+  "id": "hosts-commented-loopback-alias",
+  "path": "/etc/hosts",
+  "change": [
+    {
+      "replace": {
+        "pattern": "^::1 localhost ip6-localhost ip6-loopback$",
+        "with": "::1 localhost ip6-localhost # ip6-loopback"
+      }
+    }
+  ],
+  "applies": "now",
+  "expect": [
+    {
+      "run": "getent -s files hosts ip6-loopback",
+      "as_written": "ip6-loopback resolves to ::1 from the hosts file",
+      "match": "^::1\\s"
+    }
+  ],
+  "cause": "An inline comment starts before the last loopback alias.",
+  "fix": "restore",
+  "guess": "warning",
+  "source": "M6 plan 5.1, measured hosts coverage follow-up"
+}

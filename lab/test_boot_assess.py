@@ -161,6 +161,28 @@ class FunctionalBootTests(unittest.TestCase):
         self.assertEqual((report["phase"], report["outcome"], report["reasons"]), ("boot", "same", []))
         self.assertEqual(self.report([trial(TARGET, 1)])["outcome"], "inconclusive")
 
+    def test_successful_uefi_grub_boot_compares_parser_diagnostics_before_linux(self):
+        self.inc.update(path="/boot/grub/custom.cfg", applies="boot")
+        self.digest = incidents.content_hash(self.inc)
+        start = 'BdsDxe: starting Boot0007 "Ubuntu" from HD(15)/\\EFI\\ubuntu\\shimx64.efi\n'
+        end = "EFI stub: Loaded initrd from LINUX_EFI_INITRD_MEDIA_GUID device path\n"
+        warning = "error: syntax error.\n"
+        for control, observed, expected in (
+                (start + end, start + warning * 2 + end, "changed"),
+                (start + warning + end, start + warning + end, "same"),
+                (start + end, start + end + CONTROL + "\n" + warning, "same"),
+                (start + end, start + CONTROL + "\n" + warning + end, "inconclusive"),
+                (start + end, start + "error: unclassified.\n" + end, "inconclusive"),
+                (start + end, start + warning, "inconclusive")):
+            with self.subTest(observed=observed, expected=expected):
+                t = self.observed(1)
+                t["control"]["console"] = control + CONTROL
+                t["attempt"]["console"] = observed + CONTROL
+                report = self.report([t])
+                self.assertEqual(report["outcome"], expected)
+                if expected == "changed":
+                    self.assertEqual(report["reasons"], ["new message: GRUB: syntax error."])
+
     def test_ssh_only_requires_two_attributed_refusals(self):
         a, b = (self.observed(n, "refused") for n in (1, 2))
         self.assertEqual(self.report([a, b])["outcome"], "access-lost")

@@ -48,9 +48,10 @@ after every step. For the full history, decisions and recovery guide see
   access-loss transcripts and harmless exposure fixture alongside the live
   UEFI service tests. Step 6 passed the archived boot replays, QMP snapshot
   experiment and authenticated reboot check. Eight of 17 steps are complete.
-  Step 7 is in progress. 36 of 83 cases (43.4%) have independently replayed
+  Step 7 is in progress. 39 of 85 cases (45.9%) have independently replayed
   candidate labels, including all 15 designated harmless controls. The groups
-  meeting their coverage minimums are fstab, grub, udev. The remaining 47 cases need measurements
+  meeting their coverage minimums are fstab, GRUB, hosts and udev. Of the original
+  83 cases, 37 have been measured. The remaining 46 need measurements
   before the accuracy run. See the [change and test log](CHANGE_AND_TEST_LOG.md).
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
@@ -3905,3 +3906,13 @@ up to its measured minimum. Hostname and mount probes were checked through
 reboot and repair. The combined checkpoint contains 36 of 83 cases. See
 [the change and test log](CHANGE_AND_TEST_LOG.md) for outcomes, commands and
 the private evidence path. 10 consumer groups remain below minimum.
+
+
+## 2026-12-02 — Step 7 hostname coverage and GRUB console replay
+
+Two additional hostname cases each lost a specific local lookup on edit and
+reboot and recovered after repair. Hosts meets its measured minimum. An original
+GRUB case showed a firmware syntax error before Linux booted successfully.
+The assessor now compares this part of the serial recording with the control.
+The combined checkpoint contains 37 original cases and two additions. Nine
+groups remain below their coverage minimum. See the [change and test log](CHANGE_AND_TEST_LOG.md).

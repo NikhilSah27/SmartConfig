@@ -1,0 +1,24 @@
+{
+  "id": "hosts-invalid-ipv6-literal",
+  "path": "/etc/hosts",
+  "change": [
+    {
+      "replace": {
+        "pattern": "^ff02::1 ip6-allnodes$",
+        "with": "ff02:::1 ip6-allnodes"
+      }
+    }
+  ],
+  "applies": "now",
+  "expect": [
+    {
+      "run": "getent -s files hosts ip6-allnodes",
+      "as_written": "ip6-allnodes resolves to ff02::1 from the hosts file",
+      "match": "^ff02::1\\s"
+    }
+  ],
+  "cause": "An extra colon in the multicast address makes the local entry unreadable.",
+  "fix": "restore",
+  "guess": "warning",
+  "source": "M6 plan 5.1, measured hosts coverage follow-up"
+}

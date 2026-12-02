@@ -21,9 +21,11 @@ Current: **M6 is under way.** The first 13 commits and step 2
 access and read-only boot evidence. Step 5 is complete with the approved fixture and transcript coverage.
 Step 6 verified the boot assessor against archived failures and a fresh authenticated reboot.
 Eight of the 17 M6 steps are complete (0–6 and 9). Step 7 is in progress.
-36 of 83 catalogue cases have independently replayed candidate labels (43.4%),
+39 of 85 catalogue cases have independently replayed candidate labels (45.9%),
 including all 15 designated harmless controls. The groups meeting their coverage
-minimums are fstab, grub, udev. 47 cases still need measurements. See
+minimums are fstab, GRUB, hosts and udev. Of the original 83, 37 have been
+measured. The two added hostname cases bring the total to 39. Another 46 original
+cases still need measurements. See
 [the evaluation plan](docs/M6_PLAN.md).
 
 M5 is done (tag `m5` on `8f91158`, 2026-10-09). Plan
