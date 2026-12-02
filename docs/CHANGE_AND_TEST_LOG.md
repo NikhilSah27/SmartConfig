@@ -956,3 +956,38 @@ restore guard. Live connectivity and subsequent boots remain unmeasured.
 
 - `flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 "$RUN/run_guest.py"` passed all five canonical-path repairs on one reference guest. The recorder saved the run and boot IDs in `guest-results.json`.
 - `python3 "$RUN/recheck_guest.py"` cross-checked all five input and repair hashes against the independent fixture run and checked the refusal reason for both malformed snapshots.
+
+## 2026-12-02 — Step 7 diagnostics for the other 37 open cases
+
+The case index in `~/smartconfig-work/signoff/eval-20261202T182115Z-offline-cases-PoHR`
+joins this batch to the preceding five Netplan repairs. Every one of the 42
+open cases has an entry with its catalogue hash, the kind of observation
+and the evidence files. The reference guest matched the recorded type,
+mode, ownership and available file hashes for all 23 distinct paths. Shadow
+was checked by metadata only. Both installed-server sessions retained owner
+SSH and sudo access and had zero failed units before and after inspection.
+
+| Cases | What the tests observed |
+| --- | --- |
+| Two fstab cases | On a disposable ext4 data image, the guest kernel rejected both the misspelled option and the xfs type, with mount exit 32. Correcting the option or type remounted the same data, verified by a marker inside the filesystem. The boot and root mounts were only queried. |
+| Four GRUB cases | The syntax reader rejected the missing `fi`. The other three fixture inputs passed their respective syntax readers. Boot execution was outside these checks. |
+| Six SSH cases | In a staged copy of the guest configuration, `sshd -T -C` rejected four inputs. The two valid inputs changed the effective user restriction and listen address. All six restored controls matched. |
+| Nine sudoers cases | The guest's `visudo` rejected three syntax errors and parsed the two edits that removed rules or includes. A syntax sentinel showed that a dotted drop-in was skipped and its undotted counterpart was read. The other three cases were permission-bit comparisons. |
+| Five account, two NSS and two PAM cases | Compared the catalogue's data with the reference account records, group membership and installed modules. The alternative NSS providers returned no match for the specific local owner or sudo group. The shadow case used a mode comparison. |
+| Two preload cases | Confirmed that the referenced library was absent and inspected the declared write permission as a mode integer. |
+| Two flags and three systemd unit cases | Tested a negative existence condition, a masked inert unit, and a duplicate start command on a harmless fixture service. Also checked the reference login stack, absent marker and missing target by inspection. |
+
+Set `RUN` to the archive above and run from the source checkout. The guest
+scripts run with `flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3`
+followed by one of `"$RUN/run_storage.py"`, `"$RUN/run_reference.py"` or
+`"$RUN/run_native.py"`. The fixture tests use `PYTHONPATH=lab python3` with
+`"$RUN/grammar.py"`, `"$RUN/accounts.py"`, `"$RUN/static_permissions.py"`
+and `"$RUN/unit_checks.py"`.
+
+The independent index check, `PYTHONPATH=lab python3 "$RUN/recheck.py"`,
+matched all 42 case IDs to the saved coverage report and their diagnostics.
+`python3 -m unittest discover -s lab -p 'test_incidents.py'` passed 65 tests.
+`make eval-review EVAL_LABELS="$PREVIOUS/reviewed-candidates.json"` against
+the batch 9 archive reproduced the 43-of-85 checkpoint and expected exit 2.
+All 1,327 original evidence checksums verified. No new end-to-end guest
+outcome met the labelling criteria. Step 7 remains open.
