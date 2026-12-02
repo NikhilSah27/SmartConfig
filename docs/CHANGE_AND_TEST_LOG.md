@@ -912,3 +912,33 @@ phase records for those 42 cases. A second search checked 3,948 additional
 files under alternate names for case-bound measurements. The full outstanding
 list is in `coverage.json`, and both search reports are alongside it. The
 14 parser checks add no labels to this count.
+
+## 2026-12-02 — Step 7 Netplan repair tests
+
+Five open Netplan cases exercised the static CLI built at `30e3357`. For
+each case the test took a snapshot of the reference YAML, edited a copy
+using the catalogue definition, and restored the snapshot by ID. An
+unprivileged Netplan generator used a separate temporary output tree for
+each phase. The working file lived outside the live configuration tree.
+This tests the restore operation on a regular file and how Netplan renders
+its contents. It does not measure live network behaviour or the
+path-specific checks that apply to a restore under `/etc/netplan`.
+
+| Case | Generator result on the edited input |
+| --- | --- |
+| DHCP disabled | Generated IPv6-only DHCP in place of dual-stack DHCP. |
+| Gateway off subnet | Generated the configured IPv4 address and a default gateway outside that subnet. |
+| MAC typo | Changed the permanent MAC match in both the network and link files. |
+| Unknown key | Rejected the YAML and produced no interface network file. |
+| Tab indentation | Rejected the YAML and produced no interface network file. |
+
+All five restores reproduced the reference input bytes, mode, UID and GID.
+The generated trees after repair matched the controls across all seven files
+and links. The checkpoint remains at 43 of 85. The five cases still need
+guest effect, boot and recovery evidence.
+
+Set `RUN` to `~/smartconfig-work/signoff/eval-20261202T181320Z-netplan-repair-EOQQ` and run from the source checkout.
+
+- `PYTHONPATH=lab python3 "$RUN/test_repairs.py"` ran all five cases with a separate store per case. It prints the trial directory.
+- `PYTHONPATH=lab python3 "$RUN/recheck.py" "$RUN/cases-xjziy8_1"` independently verified this run's fixture bytes, snapshot identifiers, metadata and generated output hashes or symlink targets.
+- `go test -count=1 -v -run '^(TestNetplan.*|TestRestore|TestRestoreSameSecondSameContent|TestRestoreSpecialModeBits|TestRestoreWriteFailureRecordsNothing)$' ./internal/check ./internal/store` passed 14 tests. The transcripts are `repair-tests.log`, `recheck.log` and `go-tests.log`.
