@@ -760,3 +760,20 @@ the combined checkpoint are in `checkpoint-sha256.json`.
 `CGO_ENABLED=0 go test -count=1 ./...` (nine packages), `make lab-test`
 (573 Python tests and shell syntax), `make race` and `git diff --check`.
 The transcript is in `local-checks.log`.
+
+### Batch 7 timing check
+
+Across the 14 accepted KVM trials, the median elapsed time from the timestamp
+in the guest run ID to the saved recovery record was 74.4 seconds. This excludes
+queuing, failed attempts and CI. To measure SSH overhead alone, a fresh KVM
+guest ran eight one-line, read-only probes over an existing SSH connection.
+Eight paired trials alternated grouped and separate calls and checked the
+output and boot ID for equality. Median time per group fell from 0.205 to
+0.048 seconds. This measures one set of probes. Whole-case improvement has
+yet to be measured. The full-case timings come from the archive's run IDs and
+recovery files. The probe timings are in `$RUN/speed-check/result.json`.
+
+Command from the source checkout:
+`flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 "$RUN/speed-check/benchmark.py"`.
+The project plan specifies one VM at a time. Remote CI can run while the lab
+measures the next independent guest on an already verified source revision.
