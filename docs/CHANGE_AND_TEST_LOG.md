@@ -1118,3 +1118,36 @@ Set `RUN` to `~/smartconfig-work/signoff/eval-20261202T185614Z-batch11-VPtD` and
 
 Coverage is 45 of 85 (52.9%), including 43 of the original 83. The
 freeze gate exited 2 with 40 missing cases and eight groups below minimum.
+
+## 2026-12-02 — Sequential recovery tests for the 40 open cases
+
+All 40 IDs in the batch 11 coverage report were exercised in alphabetical
+order with the current SmartConfig CLI, as the unprivileged owner of a
+fresh UEFI KVM guest. The watcher and store operated in the owner's private
+test directory. Numbered data objects kept the fixtures outside service
+configuration paths. The runner applied each fixture change, recorded its
+state and restored the prior snapshot without force. For initially absent
+objects, the watcher supplied the “did not exist” row.
+
+The 27 content edits and three mode changes recovered their prior state.
+For eight new files and two symlinks, restore removed the created object.
+After all 40 repairs, a guest reboot verified the restored bytes, recorded
+UID and GID, mode, or absence, and the durable store rows. The CLI used the
+fixture owner's identity. It did not exercise the path-specific guards or
+the affected services at their production paths. The shadow and sudoers
+README mode cases used synthetic file contents. The writable sudoers
+drop-in used an inert digest marker for the file contents.
+
+Set `RUN` to `~/smartconfig-work/signoff/eval-20261202T190522Z-recovery-40-QJrq`.
+Commands from the source checkout:
+
+- `make build` and `PYTHONPATH=lab python3 "$RUN/make_inputs.py"` built the CLI and pinned the ordered inputs to the reference manifest and catalogue revisions.
+- `flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 -u "$RUN/run.py"` ran the recovery tests and the post-reboot inspection without installing any catalogue changes on the live system.
+- `PYTHONPATH=lab python3 "$RUN/recheck.py"` independently verified all 40 results, their order, original and edited snapshots, restored state and post-reboot history. `PYTHONPATH=lab python3 "$RUN/test_replay.py"` also rejected a missing post-reboot case and a changed post-reboot hash.
+- `go test -count=1 -v -run '^(TestWatchEndToEnd|TestCLILinks|TestCLIDeletions|TestRestoreSpecialModeBits|TestRestoreLink|TestRestoreDeletion|TestRestoreLinkAndDeletionRecheckStamp)$' ./cmd/sc ./internal/store` passed seven focused tests.
+
+The batch 11 `make eval-review` report was reproduced byte-for-byte. All
+1,416 previously cited evidence files passed checksum verification. The
+40 new results measure recovery-path behavior. Guest effects and boots
+with the actual incidents active remain open for those cases. Full
+coverage remains 45 of 85.
