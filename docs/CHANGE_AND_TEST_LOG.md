@@ -942,3 +942,17 @@ Set `RUN` to `~/smartconfig-work/signoff/eval-20261202T181320Z-netplan-repair-EO
 - `PYTHONPATH=lab python3 "$RUN/test_repairs.py"` ran all five cases with a separate store per case. It prints the trial directory.
 - `PYTHONPATH=lab python3 "$RUN/recheck.py" "$RUN/cases-xjziy8_1"` independently verified this run's fixture bytes, snapshot identifiers, metadata and generated output hashes or symlink targets.
 - `go test -count=1 -v -run '^(TestNetplan.*|TestRestore|TestRestoreSameSecondSameContent|TestRestoreSpecialModeBits|TestRestoreWriteFailureRecordsNothing)$' ./internal/check ./internal/store` passed 14 tests. The transcripts are `repair-tests.log`, `recheck.log` and `go-tests.log`.
+
+A follow-up exercised the canonical restore path on a stock UEFI KVM guest.
+A private mount namespace presented a copy of the guest's Netplan directory
+at `/etc/netplan`. A separate network namespace isolated the test process.
+Each good snapshot restored through the ordinary noninteractive
+`sc restore ID` command, preserving the original bytes, root ownership and
+mode 0600. For each of the two malformed snapshots, attempting to restore
+it over the repaired file reported `netplan-invalid`, exited 2 and preserved
+the good configuration. The test also verified the original guest file
+after removing the private mount. This covers the CLI's path-specific
+restore guard. Live connectivity and subsequent boots remain unmeasured.
+
+- `flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 "$RUN/run_guest.py"` passed all five canonical-path repairs on one reference guest. The recorder saved the run and boot IDs in `guest-results.json`.
+- `python3 "$RUN/recheck_guest.py"` cross-checked all five input and repair hashes against the independent fixture run and checked the refusal reason for both malformed snapshots.
