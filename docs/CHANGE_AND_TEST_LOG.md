@@ -1086,3 +1086,35 @@ Set `RUN` to `~/smartconfig-work/signoff/eval-20261202T184957Z-batch10-xZMn` and
 
 Coverage is 44 of 85 (51.8%), including 42 of the original 83. The freeze
 gate returned 2 with 41 missing cases and eight groups below minimum.
+
+## 2026-12-02 — Step 7 case 45, ignored sudoers drop-in
+
+Measured `sudoers-dropin-dot-name` on a fresh installed-server UEFI KVM
+guest. An invalid syntax sentinel confirmed that the reference sudo parser
+skipped the dotted basename and rejected the same sentinel under an included
+basename. Both complete policy exports matched on the control and the
+staged catalogue file. The trial checked the pinned input bytes, root
+ownership, mode 0440 and original absence of the target file.
+
+On the live guest, the exact file persisted through reboot. The effective
+policy and owner's actual privilege listing matched the control after
+the edit and after reboot. The catalogue's requested privilege was absent,
+so the oracle classified both phases as `changed` for a failed expectation.
+Owner SSH, console and password-authenticated sudo worked. Repair removed
+the file, restored the original directory inventory and passed guest health.
+
+A second guest compared four remaining cases on private copies. The native
+policy exporter exited 1 for the malformed drop-in, missing command list
+and unclosed parenthesis. Removing the sudo rule parsed successfully and
+changed the exported policy. These four comparisons contribute no full
+labels. The comparison launcher initially selected a stale coverage index
+and stopped before guest startup. The rerun used the batch 10 baseline.
+
+Set `RUN` to `~/smartconfig-work/signoff/eval-20261202T185614Z-batch11-VPtD` and run from the source checkout.
+
+- `flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 "$RUN/launch.py"` ran the full dotted-file trial. The same command with `"$RUN/run_parse_gate.py"` ran the four staged checks.
+- `bash "$RUN/replay-batch.sh"` verified the actual probe outputs, policy exports, file states, boot transcripts and repair. All earlier evidence bytes were preserved. The combined manifest verified 1,416 distinct files.
+- `PYTHONPATH=lab python3 "$RUN/test_evidence.py"` confirmed replay rejection of a modified policy record and a modified serial capture. From `lab/`, `python3 -m unittest test_effect test_boot_assess test_consumer_journal test_label_review` passed 62 tests.
+
+Coverage is 45 of 85 (52.9%), including 43 of the original 83. The
+freeze gate exited 2 with 40 missing cases and eight groups below minimum.

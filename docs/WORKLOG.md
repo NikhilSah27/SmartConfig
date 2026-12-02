@@ -48,10 +48,10 @@ after every step. For the full history, decisions and recovery guide see
   access-loss transcripts and harmless exposure fixture alongside the live
   UEFI service tests. Step 6 passed the archived boot replays, QMP snapshot
   experiment and authenticated reboot check. Eight of 17 steps are complete.
-  Step 7 is in progress. 44 of 85 cases (51.8%) have independently replayed
+  Step 7 is in progress. 45 of 85 cases (52.9%) have independently replayed
   candidate labels, including all 15 designated harmless controls. Fstab, GRUB,
   hosts, sysctl and udev meet their coverage minimums. Of the original 83
-  cases, 42 have been measured. The remaining 41 need measurements
+  cases, 43 have been measured. The remaining 40 need measurements
   before the accuracy run. See the [change and test log](CHANGE_AND_TEST_LOG.md).
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
@@ -3932,3 +3932,11 @@ Sudo exported identical policy for the original configuration and the
 catalogue edit. The exact edit, reboot and byte-for-byte repair passed
 independent review. The checkpoint now covers 44 of 85 cases, including
 42 of the original 83. See the [change and test log](CHANGE_AND_TEST_LOG.md).
+
+## 2026-12-02 — Step 7 verified case 45
+
+The dotted sudoers drop-in was ignored after creation and after reboot.
+The catalogue probe for the stated privilege failed both times, and repair
+restored the original file absence. The checkpoint now covers 45 of 85
+cases. Four other sudoers inputs were compared on private copies. See
+the [change and test log](CHANGE_AND_TEST_LOG.md).
