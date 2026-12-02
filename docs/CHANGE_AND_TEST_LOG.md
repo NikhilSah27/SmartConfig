@@ -679,3 +679,84 @@ the caller environment. The local regression run passed `make fmt vet build`,
 all nine Go packages under `CGO_ENABLED=0 go test -count=1 ./...`, and
 `make lab-test` with 573 Python tests and guest shell syntax checks.
 The full transcript is in `$RUN/local-checks.log`.
+
+## 2026-12-02 — M6 step 7, GRUB settings, host lookups and fstab
+
+Batch 7 started from the 22 reviewed cases in batch 6. The private archive is
+`~/smartconfig-work/signoff/eval-20261202T154729Z-batch7-kxVq` (`RUN` below).
+Each new trial used a fresh UEFI overlay with the installed-server profile.
+The recorder checked the running QEMU process for KVM and the host CPU model.
+It captured the unedited control, exact catalogue edit, consumer output,
+authenticated reboot, and file and guest health after repair. The replay
+checked incident hashes, original and applied bytes, journal sources and boot
+IDs. Prior evidence was copied byte for byte. Candidate labels use the worse
+of the two measured phases.
+
+| Case | On apply | After reboot | Observation |
+| --- | --- | --- | --- |
+| GRUB spaces around `=` and unquoted space (two cases) | rejected | same | `update-grub` exited 127 and retained the generated menu. |
+| Unclosed quote in defaults and grub.d (two cases) | rejected | same | `update-grub` exited 2 and retained the generated menu. |
+| GRUB default names a missing kernel | changed | changed | Menu generation succeeded. The guest booted its original kernel. |
+| Remove IPv4 localhost entry | same | same | The guest still resolved localhost over IPv6. |
+| Map the machine name to the wrong address | same | same | The resolver returned the configured address, satisfying the catalogue probe. Repair restored the original loopback lookup. |
+| Missing optional backup disk with `nofail` | changed | changed | The root filesystem booted normally. The requested backup mount was absent. |
+
+The focused run from `lab/` was
+`python3 -m unittest test_incidents test_effect test_boot_assess test_consumer_journal test_label_review`
+(123 tests passed). From the source root, `PYTHONPATH=lab python3 "$RUN/test_evidence.py"`
+passed three replay tests covering altered file bytes, wrong boot or journal
+source, missing records, and unrelated PID 1 warnings. The initial KVM run used
+`flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 -u "$RUN/launch.py"`.
+
+In the follow-up fstab runs, a shortened `/boot` line produced a libmount
+parse warning. The partition still mounted on reboot. The missing swap file
+produced a failed `swap.img.swap` unit at boot. Restoring fstab and rebooting
+again cleared the failure. Both repairs passed. The first service trial stopped
+when `journalctl -g` returned 1 on an empty control search. Its partial
+archive is retained under `extra/units-dropin-key-typo`. The corrected
+recorder under `unit-retry/` reads PID 1 warnings and filters for the exact
+drop-in path. Each recorder revision has a separate evidence directory.
+
+Two offline catalogue checks also passed, covering all 83 entries on the
+pinned file fixtures. From `lab/`, the command was
+`python3 -m unittest -v test_incidents.TestCatalogue.test_each_change_fits_the_guest test_incidents.TestApplier.test_every_incident_is_made_and_undone`.
+These checks verify the file edit and undo. Guest observations determine the
+evaluation outcome.
+
+The on-demand backup mount returned a failed lookup. The boot journal named
+the failed mount dependency. A further repaired boot verified the original file
+and a healthy guest. The service retry recorded systemd's warning naming the
+misspelled key and the exact drop-in. Removing the drop-in restored the prior
+restart setting. Both cases measured `changed`.
+
+The complete hosts group currently has zero measured breaking cases. The two
+candidate edits above satisfied the behaviour defined by their probes. Section
+5.1 of the M6 plan calls for additional incidents when a consumer falls short
+after the first truth run. Hosts needs two breaking cases to meet its minimum.
+
+For the NFS case the guest lacked the NFS mount helper and the fixture address
+was on its virtual subnet. `mount -a` rejected the entry (exit 32). After reboot
+the guest was reachable, with a failed `mnt-nfs.mount`. A fresh boot after
+restoring fstab cleared that failure. This brings fstab to five measured
+breaking cases and two designated controls.
+
+The fixed SSH policy case under `backup-policy/` used the same KVM launcher
+command. Before reload, the configuration had to pass `sshd -t`, preserve the
+owner's effective settings and restrict the backup account to SFTP. The
+setting intended to apply globally applied only to the backup account.
+`sshd -T` and the user-specific configuration queries showed this both before
+and after reboot. Restoring the original file restored both accounts' policies.
+
+The follow-up KVM commands used the same lock and environment as above with
+`"$RUN/extra/launch.py"`, `"$RUN/unit-retry/launch.py"` and `"$RUN/nfs/launch.py"`.
+`bash "$RUN/replay-batch.sh"` reviewed 36 of 83 cases (43.4%). 47 cases
+still need evidence. 10 groups remain below their minimum. The incomplete
+freeze returned 2 and left the public labels file unpublished.
+`PYTHONPATH=lab python3 "$RUN/archive-audit.py"` checked for case-matched phase
+records in sign-off archives, M6 logs and the guest run cache. File hashes for
+the combined checkpoint are in `checkpoint-sha256.json`.
+
+`bash "$RUN/local-checks.sh"` passed formatting, vet, the static CLI build,
+`CGO_ENABLED=0 go test -count=1 ./...` (nine packages), `make lab-test`
+(573 Python tests and shell syntax), `make race` and `git diff --check`.
+The transcript is in `local-checks.log`.

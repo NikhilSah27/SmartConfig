@@ -48,9 +48,9 @@ after every step. For the full history, decisions and recovery guide see
   access-loss transcripts and harmless exposure fixture alongside the live
   UEFI service tests. Step 6 passed the archived boot replays, QMP snapshot
   experiment and authenticated reboot check. Eight of 17 steps are complete.
-  Step 7 is in progress. Twenty-two of 83 cases have independently replayed
-  candidate labels, including all 15 designated harmless controls. Udev
-  meets its coverage minimum. The remaining 61 cases need measurements
+  Step 7 is in progress. 36 of 83 cases (43.4%) have independently replayed
+  candidate labels, including all 15 designated harmless controls. The groups
+  meeting their coverage minimums are fstab, grub, udev. The remaining 47 cases need measurements
   before the accuracy run. See the [change and test log](CHANGE_AND_TEST_LOG.md).
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
@@ -3896,3 +3896,12 @@ This case reaches 22 of 83 verified labels. The same guest profile
 reached its first healthy SSH and sudo sample in 30.7 seconds with KVM
 and 387.3 seconds under TCG in the earlier attempt. The lab now accepts
 `SC_LAB_ACCEL=kvm` for subsequent hardware-accelerated runs.
+
+
+## 2026-12-02 — Step 7 KVM measurements, batch 7
+
+The fourth GRUB syntax rejection and the missing-kernel selection brought GRUB
+up to its measured minimum. Hostname and mount probes were checked through
+reboot and repair. The combined checkpoint contains 36 of 83 cases. See
+[the change and test log](CHANGE_AND_TEST_LOG.md) for outcomes, commands and
+the private evidence path. 10 consumer groups remain below minimum.
