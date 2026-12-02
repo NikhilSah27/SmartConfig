@@ -1058,3 +1058,31 @@ verified teardown. Commands from the source checkout:
 
 The combined review reproduced the previous coverage report byte-for-byte.
 Step 7 stays at 43 of 85. The actual serial-console access outcome remains open.
+
+## 2026-12-02 — Step 7 case 44, sudoers include directory
+
+Measured `sudoers-no-includedir` on a fresh installed-server UEFI KVM
+guest. The include directory contained only a root-owned README with
+comments and blank lines. Before installing the exact catalogue edit, the
+test verified the original file against the reference hash, checked both
+variants with visudo, and compared their complete JSON policy exports.
+Sudo produced identical defaults and rules. The owner retained the same
+sudo listing and password requirement on this reference profile.
+
+The effect and post-reboot probes both replayed as `same`. Checks covered a
+fresh sudo authentication, owner SSH and console login, a network route,
+failed units, native sudo journal warnings and a distinct boot ID. On the
+new boot the sudoers bytes still matched the catalogue edit. Repair
+restored the original contents, root ownership and mode 0440. The final
+health check reported no failed units or sudo warnings. This observation
+is specific to the measured guest's empty set of active drop-in rules.
+
+Set `RUN` to `~/smartconfig-work/signoff/eval-20261202T184957Z-batch10-xZMn` and run from the source checkout.
+
+- `flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 "$RUN/launch.py"` ran the edit, boot and repair trial.
+- `bash "$RUN/replay-batch.sh"` verified the original and restored bytes, phase-specific policy exports, metadata, raw serial intervals and sudo journal windows, then replayed the combined checkpoint. All 43 earlier records retained their original evidence bytes. All 1,370 referenced files matched their SHA-256 checksums.
+- `PYTHONPATH=lab python3 "$RUN/test_evidence.py"` confirmed that tampering with either the recorded post-boot policy or the serial capture fails independent review.
+- From `lab/`, `python3 -m unittest test_effect test_boot_assess test_consumer_journal test_label_review` passed 62 tests.
+
+Coverage is 44 of 85 (51.8%), including 42 of the original 83. The freeze
+gate returned 2 with 41 missing cases and eight groups below minimum.
