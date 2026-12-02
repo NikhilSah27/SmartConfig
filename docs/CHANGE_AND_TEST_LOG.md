@@ -991,3 +991,36 @@ matched all 42 case IDs to the saved coverage report and their diagnostics.
 the batch 9 archive reproduced the 43-of-85 checkpoint and expected exit 2.
 All 1,327 original evidence checksums verified. No new end-to-end guest
 outcome met the labelling criteria. Step 7 remains open.
+
+## 2026-12-02 — Duplicate ExecStart across a restart and reboot
+
+The next case was `units-ssh-dropin-double-exec`. Two UEFI KVM guests
+measured different parts of it. In the first, an enabled disposable service
+used the same service type as the guest's SSH service (`Type=notify`).
+It wrote a readiness marker under `/run`. After a clean control boot, a
+second harmless `ExecStart` made the restart return 1. The existing process
+continued under the same PID and invocation ID. On the next boot, the unit
+had load state `bad-setting`, had no process and wrote no marker. The guest
+reached multi-user operation and reported zero failed units. The unit's
+load state and journal exposed the failure that the failed-unit list missed.
+
+Removing the drop-in let the service start immediately. It started again
+after another reboot, with a new invocation ID and a fresh readiness marker.
+Cleanup disabled and removed the disposable unit. The original SSH service
+was active throughout the sampled phases.
+
+In the other guest, an unprivileged `systemd-analyze verify` checked the
+stock SSH unit and its drop-ins on temporary copies. The control passed,
+the exact catalogue drop-in failed with the diagnostic about two start
+commands, and the restored control passed. The live SSH process retained
+its invocation ID. The boot trial used the disposable unit. Recovery and
+access on a guest with the actual SSH edit still have no measured outcome,
+so the case stays open.
+
+Set `RUN` to `~/smartconfig-work/signoff/eval-20261202T183255Z-duplicate-start-H1aP` and run from the source checkout.
+
+- `flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 "$RUN/run.py"` exercised setup, control boot, edit, reboot, repair, repaired boot and teardown.
+- `flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 "$RUN/run_verify_unit.py"` recorded the stock verifier results.
+- `PYTHONPATH=lab python3 "$RUN/recheck.py"` checked the exact drop-in hash, three distinct serial captures, boot and invocation IDs, process state, journals and repair.
+- `go test -count=1 -run '^TestUnit(DropIn|DropInRealVerify)$' -v ./internal/check` passed both focused tests.
+- Repeating `make eval-review` on the batch 9 candidates reproduced the prior report byte-for-byte. The checkpoint remains at 43 of 85.
