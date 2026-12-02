@@ -1024,3 +1024,37 @@ Set `RUN` to `~/smartconfig-work/signoff/eval-20261202T183255Z-duplicate-start-H
 - `PYTHONPATH=lab python3 "$RUN/recheck.py"` checked the exact drop-in hash, three distinct serial captures, boot and invocation IDs, process state, journals and repair.
 - `go test -count=1 -run '^TestUnit(DropIn|DropInRealVerify)$' -v ./internal/check` passed both focused tests.
 - Repeating `make eval-review` on the batch 9 candidates reproduced the prior report byte-for-byte. The checkpoint remains at 43 of 85.
+
+## 2026-12-02 — Masked instance and SmartConfig restore
+
+Two fresh UEFI KVM guests exercised a disposable instance of a vendor
+service template. The case under study is `units-getty-masked`. The live
+mask used `sc-m6-pulse@demo.service`. The serial getty remained active.
+The SmartConfig binary was built from `4fcaeb2`.
+
+After a healthy control boot, the watcher recorded creation of the mask as
+a symlink and recorded the prior “did not exist” state. After a systemd
+reload, the existing process kept its PID and invocation ID. After reboot,
+the instance was masked and inactive, had no process and produced no
+readiness marker. The failed-unit list was empty.
+
+A noninteractive `sc restore` of the earlier absence exited 2 and left the
+symlink in place. The removal check looks for a later unit file with the
+same name. Here, systemd can fall back to the vendor's `@.service` template.
+After verifying the saved row, symlink target and original template bytes,
+the trial used `sc restore --force` on the disposable instance. SmartConfig
+saved the previous symlink and removed the mask. The instance started
+immediately after reload and again after the repaired reboot.
+
+Set `RUN` to `~/smartconfig-work/signoff/eval-20261202T184133Z-masked-instance-retry-cn7h`.
+The first trial, `eval-20261202T183854Z-masked-instance-ro9k`, completed the repaired boot but did not
+record teardown because the runner passed an unrecognised cleanup action.
+The corrected runner repeated the entire trial on a fresh guest and
+verified teardown. Commands from the source checkout:
+
+- `make build` and `flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 "$RUN/run.py"`.
+- `PYTHONPATH=lab python3 "$RUN/recheck.py"` verified the watcher and restore rows, process identities, three serial boot windows, repair and cleanup. `python3 "$RUN/compare_trials.py"` confirmed that both independent guests agreed through the repaired boot.
+- `go test -count=1 -v -run '^(TestCLILinks|TestCLIDeletions|TestRestoreRemovalAsks|TestRestoreRemovalNotAsked)$' ./cmd/sc` passed all four tests.
+
+The combined review reproduced the previous coverage report byte-for-byte.
+Step 7 stays at 43 of 85. The actual serial-console access outcome remains open.
