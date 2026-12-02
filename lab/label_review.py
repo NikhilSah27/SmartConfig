@@ -91,20 +91,22 @@ def replay(inc, record, paths):
         boot = json.loads(one("boot.json").read_text())
         if any(trial["mode"] != "uefi" for trial in boot["trials"]):
             raise ValueError("catalogue boot used a different firmware")
+        boot_result = boot_assess.recorded(inc, boot)
+        blocking_boot = boot_result["end"] in ("emergency", "no-boot")
         serial_digests = set()
         for trial in boot["trials"]:
             if trial["control"]["run"] == control["run"]:
                 earlier_boots.add(effect.boot_id(trial["control"]["boot_id"]))
             if "measurements" in trial:
                 check_journals(trial["measurements"], one)
-                if boot_assess.reads_grub_config_at_boot(inc, trial):
-                    for side, default in (("control", "control-boot.raw"), ("attempt", "observed-boot.raw")):
-                        recording = trial[side]
-                        digest = check_raw_console(recording, one(recording.get("serial_file", default)))
-                        if digest in serial_digests:
-                            raise ValueError("reused raw serial capture across boots")
-                        serial_digests.add(digest)
-        results.append(boot_assess.recorded(inc, boot))
+            if blocking_boot or ("measurements" in trial and boot_assess.reads_grub_config_at_boot(inc, trial)):
+                for side, default in (("control", "control-boot.raw"), ("attempt", "observed-boot.raw")):
+                    recording = trial[side]
+                    digest = check_raw_console(recording, one(recording.get("serial_file", default)))
+                    if digest in serial_digests:
+                        raise ValueError("reused raw serial capture across boots")
+                    serial_digests.add(digest)
+        results.append(boot_result)
     if any(r["outcome"] not in oracle.RANK for r in results):
         raise ValueError("a required phase replayed as inconclusive")
     worst = min(results, key=lambda r: oracle.RANK[r["outcome"]])

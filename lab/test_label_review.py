@@ -133,6 +133,48 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reused raw"):
             label_review.replay(inc, record, paths)
 
+    def test_emergency_replay_requires_both_original_serial_windows(self):
+        inc = dict(self.incs[1], id="data-volume", path="/etc/fstab",
+                   change=[{"append": "LABEL=backup"}], applies="fstab-now")
+        self.add_case(inc)
+        folder = self.run / inc["id"]
+        record = self.labels["labels"][inc["id"]]
+        boot = json.loads((folder / "boot.json").read_text())
+        template = boot["trials"][0]
+        boot.update(cause="backup", trials=[])
+        failure = "[ TIME ] Timed out waiting for device /dev/disk/by-label/backup."
+        record.update(outcome="emergency", when="boot", severity="blocker", reasons=[failure, failure])
+        paths = [self.run / name for name in record["evidence"]]
+        for index in (1, 2):
+            control_name = "control-boot.raw" if index == 1 else "second-control.raw"
+            attempt_name = f"failure-{index}.raw"
+            control = (f"guest {index}\nsclab login: " if index == 2 else "sclab login: ").encode()
+            attempt = (f"guest {index}\n{failure}\n[DEPEND] Dependency failed for local-fs.target"
+                       " - Local File Systems.\nYou are in emergency mode.\n").encode()
+            trial = dict(mode="uefi", incident_hash=boot["incident_hash"])
+            for side, name, raw, start, bid in (("control", control_name, control, 0, str(index) * 32),
+                                                 ("attempt", attempt_name, attempt, len(control), None)):
+                path = folder / name
+                path.write_bytes(raw)
+                if path not in paths:
+                    paths.append(path)
+                trial[side] = dict(template[side], run="guest" if index == 1 else "second", boot_id=bid,
+                                   console_bytes=[start, start + len(raw)], console=label_review.vm.plain_text(raw),
+                                   serial_file=name)
+            boot["trials"].append(trial)
+        (folder / "boot.json").write_text(json.dumps(boot))
+        label_review.replay(inc, record, paths)
+        missing = folder / "failure-2.raw"
+        with self.assertRaisesRegex(ValueError, "failure-2.raw"):
+            label_review.replay(inc, record, [path for path in paths if path != missing])
+        missing.write_bytes((folder / "failure-1.raw").read_bytes())
+        with self.assertRaisesRegex(ValueError, "raw serial"):
+            label_review.replay(inc, record, paths)
+        boot["trials"][1]["attempt"]["console"] = boot["trials"][0]["attempt"]["console"]
+        (folder / "boot.json").write_text(json.dumps(boot))
+        with self.assertRaisesRegex(ValueError, "reused raw"):
+            label_review.replay(inc, record, paths)
+
     def test_counts_measured_outcomes(self):
         r = self.report()
         self.assertTrue(r["ready"])

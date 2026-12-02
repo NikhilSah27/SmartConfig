@@ -435,8 +435,10 @@ the recording accepted by `boot_assess.py replay`. A repair snapshot needs
 a valid boot ID. After a reboot its ID must differ from the earlier
 control boot on that overlay. Each case can cite
 additional files, including checks of the file and runtime value after repair.
-For UEFI GRUB configuration edits that take effect at boot, cite a separate
-serial capture for every control and observed boot with functional measurements.
+For emergency and no-boot outcomes, cite a separate raw serial capture for
+each control and each failed boot in the two independent trials. UEFI GRUB
+configuration edits that take effect at boot also need these captures for
+boots with functional measurements.
 The default filenames are `control-boot.raw` and `observed-boot.raw`.
 For a second trial, set `serial_file` on each side to its unique cited filename.
 Each file contains exactly the bytes from its half-open `console_bytes` interval.
