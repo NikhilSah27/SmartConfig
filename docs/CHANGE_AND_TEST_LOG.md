@@ -814,3 +814,101 @@ The new candidate set cites 1,069 evidence files, fingerprinted with
 `PYTHONPATH=lab python3 "$RUN/checkpoint.py"`. The archive audit found no
 case-matched phase files for the outstanding 46 IDs in sign-off evidence, M6
 logs or the guest-run cache. Step 7 and the public accuracy run remain open.
+
+## 2026-12-02 — Step 7 file-handle limit and data-mount cases
+
+Batch 9 uses `~/smartconfig-work/signoff/eval-20261202T171436Z-batch9-IqbF`
+(`RUN` below). A fresh installed-server KVM guest applied the catalogue's
+file-handle setting under its ordinary workload. The kernel reported 1,000
+both after reload and after reboot. The guest retained SSH and sudo access.
+The health observer recorded a sudo warning after reload and none on the
+next boot. Its transcript retains the warning flag only, so its cause is
+unknown. The oracle measured `changed` on reload and `same` at boot.
+Repair removed the temporary file, restored the original in-memory limit,
+reloaded sysctls and verified the original value and a healthy guest. No
+load generator was used. The sysctl group reached its coverage minimum.
+
+The guest's native fstab generator and OpenSSH parser also read staged copies
+for 11 outstanding cases. Five fstab inputs generated the expected changed
+mount units. The two missing data-disk entries made their mounts requirements
+of the local-filesystem target. Four of six SSH inputs failed syntax validation.
+The foreign listen address and the user restriction parsed successfully.
+Restoring each staged input reproduced its control output. These checks supply
+diagnostics only. The first staged SSH check stopped on a root-owned stock
+drop-in. The repeat ran the native readers with the disposable guest owner's
+sudo credentials, keeping the live service configuration untouched.
+
+From the source checkout, the measurement commands were
+`flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 -u "$RUN/launch.py"`
+and the same command with `"$RUN/stage.py"`. `bash "$RUN/local-checks.sh"`
+passed formatting, vet, static build, all nine Go packages, the race detector,
+576 Python tests, guest shell syntax and the diff check. The transcripts are
+in `local-checks.log`, `native-readers.json` and each case's evidence directory.
+
+For the missing backup label, two independent UEFI guests reported a timeout
+for the backup device followed by a failed local-filesystem target and emergency
+mode. Reconnecting an empty ext4 data volume with the expected label let each
+guest boot on its original system disk. The owner verified the mounted volume,
+restored the saved fstab and rebooted again with the auxiliary volume detached.
+SSH, sudo and the console worked, no units were failed, and the restored file
+matched the control bytes and metadata. The first two results replayed as
+`rejected` on apply and `emergency` on boot. The storage recorder was
+`flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 -u "$RUN/media/run.py"`.
+
+The standard reviewer used to accept a two-run emergency verdict even if the
+second raw serial capture was omitted. A new regression test reproduced this
+before the fix. The reviewer now checks the raw control and attempted boot
+for each emergency or no-boot trial, using the same byte-interval, decoded
+text and duplicate-capture checks as the GRUB reviewer. The test covers a
+missing file, a changed file and a reused capture with a matching transcript.
+The format is documented in `lab/README.md`. From `lab/`,
+`python3 -m unittest test_label_review test_boot_assess test_incidents test_effect test_consumer_journal`
+passed 127 tests. `PYTHONPATH=lab python3 "$RUN/check-evidence.py"` passed two
+additional checks on the private records, including replacing one independent
+storage trial with a copy of the other.
+
+The incorrect data-volume UUID produced the same two measured outcomes as
+the missing backup label. Each of two fresh guests timed out waiting for the
+specific device, entered emergency mode, then mounted a disposable ext4 volume
+with the UUID named in its fstab. Each owner restored the original fstab.
+Both guests booted cleanly with the temporary device removed. Independent
+replay checked each raw serial pair, system disk identity and repair before
+counting these four emergency trials as two catalogue cases.
+
+Three additional sudoers syntax cases were checked by running
+`PYTHONPATH=lab python3 "$RUN/sudoers-syntax.py"` as an ordinary host user.
+The host's `visudo -c -f` rejected each malformed fixture and accepted each
+restored control. The two main-file checks omitted the unrelated include tree.
+The drop-in was parsed directly as a standalone file after an initial attempt
+showed that visudo skipped the user-owned include directory. These checks
+measure parsing only and contribute no additional case labels.
+
+For the missing bind source, the first guest rejected the live mount but
+reached login on reboot. Its recorder stopped before repair because it had
+expected emergency mode. A fresh functional trial recorded the actual
+outcome. Both directories were initially absent. The live mount exited 32.
+After reboot, the authenticated owner verified that the mount's filesystem
+root was `/srv/data` and that source and target had the same device and inode.
+The owner restored fstab, unmounted the target and removed the two newly
+created empty directories. A final cold boot confirmed the original fstab
+bytes, ownership and mode, both paths absent, working logins and zero failed
+units. Replay classified the edit as `rejected` and boot as `same`. The first
+exploratory run contributes no label. The functional recorder command was
+`flock ~/smartconfig-work/m6/heavy.lock env SC_LAB_ACCEL=kvm PYTHONPATH=lab python3 "$RUN/bind-functional/run.py"`.
+
+The final `bash "$RUN/local-checks.sh"` rerun passed formatting, vet, the
+static build, nine Go packages with and without the race detector, 577 Python
+lab tests, guest shell syntax and the diff check. Its transcript is
+`final-local-checks.log`. The reviewer change passed
+[CI at 4952703](https://github.com/NikhilSah27/SmartConfig/actions/runs/46933735920).
+
+`bash "$RUN/batch9-finish.sh"` reran the combined review, freeze gate, private
+evidence checks, checksum verification and archive searches. All 43 candidate
+labels replayed (50.6% of 85), including 41 of the original 83. All 1,327
+referenced evidence files matched their SHA-256 checksums. The review and
+freeze gates reported the remaining 42 cases and eight groups below minimum.
+The accuracy run still awaits Step 7. The archive audit found no matching
+phase records for those 42 cases. A second search checked 3,948 additional
+files under alternate names for case-bound measurements. The full outstanding
+list is in `coverage.json`, and both search reports are alongside it. The
+14 parser checks add no labels to this count.

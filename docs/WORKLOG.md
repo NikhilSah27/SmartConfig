@@ -48,10 +48,10 @@ after every step. For the full history, decisions and recovery guide see
   access-loss transcripts and harmless exposure fixture alongside the live
   UEFI service tests. Step 6 passed the archived boot replays, QMP snapshot
   experiment and authenticated reboot check. Eight of 17 steps are complete.
-  Step 7 is in progress. 39 of 85 cases (45.9%) have independently replayed
-  candidate labels, including all 15 designated harmless controls. The groups
-  meeting their coverage minimums are fstab, GRUB, hosts and udev. Of the original
-  83 cases, 37 have been measured. The remaining 46 need measurements
+  Step 7 is in progress. 43 of 85 cases (50.6%) have independently replayed
+  candidate labels, including all 15 designated harmless controls. Fstab, GRUB,
+  hosts, sysctl and udev meet their coverage minimums. Of the original 83
+  cases, 41 have been measured. The remaining 42 need measurements
   before the accuracy run. See the [change and test log](CHANGE_AND_TEST_LOG.md).
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
@@ -3916,3 +3916,11 @@ GRUB case showed a firmware syntax error before Linux booted successfully.
 The assessor now compares this part of the serial recording with the control.
 The combined checkpoint contains 37 original cases and two additions. Nine
 groups remain below their coverage minimum. See the [change and test log](CHANGE_AND_TEST_LOG.md).
+
+## 2026-12-02 — Step 7 data mounts and file-handle limit
+
+The batch 9 checkpoint contains 43 of 85 measured cases. The sysctl group
+now meets its minimum. Each new emergency-boot label cites two original
+control/attempt serial pairs and verified recovery of each guest. See the
+[change and test log](CHANGE_AND_TEST_LOG.md) for the native-reader results,
+guest measurements and remaining evidence gaps.
