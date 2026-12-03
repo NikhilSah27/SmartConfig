@@ -99,4 +99,14 @@ Choose the normal **Ubuntu** entry. Confirm that `systemctl --failed` shows no n
 | 2 · Wrong object type | | | | | |
 | 3 · Manual mount | | | N/A | N/A | N/A |
 
-**What we verified.** In a running Ubuntu 24.04 amd64 guest with the released M6 package, systemd required the first two mounts and both failed when started. It omitted the third from the normal boot requirements. SmartConfig restored the original fstab checksum after each edit. The reboot outcomes above are expectations for these three drills. The separate M6 release test exercised an actual failed boot, GRUB rescue, fstab restore and two healthy boots on both UEFI and BIOS. [M6 recovery evaluation](https://github.com/NikhilSah27/SmartConfig/blob/m6-release-evidence/eval/M6_RELEASE.md)
+## Observed results with the GitHub installer
+
+On 3 December 2026 we downloaded the M6 release asset and these drill inputs from GitHub. Each completed case used a fresh Ubuntu 24.04.5 amd64 VM with UEFI, verified the installed binary, and established a healthy boot before the edit. The watcher recorded all three edits. [Tested guide revision](https://github.com/NikhilSah27/SmartConfig/blob/06bbfe9d99704b88d050366398989f4b8770e45c/check%20test%20cases/README.md)
+
+| Drill | What happened | Outcome |
+| --- | --- | --- |
+| Invalid tmpfs size | `sc check` reported no problems. The next boot failed on `mnt-scdrill.mount`. The rescue report listed `/etc/fstab` as changed and gave no restore command. | Restored using the ID saved during setup. The checksum matched in rescue and after a healthy normal reboot. |
+| File bound onto a directory | `sc check` reported no problems. The required mount failed on the next boot. The rescue report listed the changed fstab and gave no restore command. | Restored using the saved ID. The checksum matched in rescue and after a healthy normal reboot. |
+| Manual mount with `noauto` | `sc check` reported no problems. Ubuntu booted normally with the edited fstab still in place and `/mnt/scdrill` unmounted. | Healthy control boot with zero failed units. |
+
+Both repaired guests had zero failed units. The first automated attempts stopped when the rescue report returned exit code 2. After updating the test runner to capture that diagnostic and continue, both drills completed using the same released package. These three measurements cover UEFI. The separate M6 release scenario also tested BIOS. [M6 recovery evaluation](https://github.com/NikhilSah27/SmartConfig/blob/m6-release-evidence/eval/M6_RELEASE.md)

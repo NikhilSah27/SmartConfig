@@ -1163,3 +1163,9 @@ The running M6 guest previously rejected both required mounts, omitted the manua
 Added one system overview and four diagrams covering recording and storage, pre-save checks, boot recovery, and the QEMU test lab. The repository README links to the guide. Source links identify the M6 implementation even when the default branch changes. [Architecture diagrams](architecture/README.md)
 
 Verified the source links against the tagged Git tree using `git cat-file -e`, checked the section anchors and manual-drill link, and rendered all five Mermaid blocks into SVG with Mermaid 10.9.5 in WebKit. The render check required a nonempty view box for every diagram. `git diff --cached --check` validated the staged documentation.
+
+## 2026-12-03 — Reboot all three public rescue drills
+
+Installed the GitHub release package on fresh Ubuntu 24.04.5 amd64 UEFI guests and used the three fstab entries from published guide revision `06bbfe9`. Both required mounts stopped normal boot. M6 recorded both changes and listed fstab in rescue, but checking missed both faults and the report supplied no restore command. The saved good ID restored the original file in both guests. The control booted healthy with its edited entry unmounted. All three final boots had zero failed units. [Measured results](../check%20test%20cases/README.md#observed-results-with-the-github-installer)
+
+The private verification command was `python3 -B signoff/m6-github-drills/verify.py` from the sign-off workspace. It checked the fetched guide and package, per-VM installed hashes, console and SSH records, healthy boot IDs and the two restore checksums. Incomplete first attempts remain alongside the successful runs. BIOS and ARM64 were outside this run.
