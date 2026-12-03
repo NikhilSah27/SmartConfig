@@ -223,7 +223,9 @@ func readLink(dfd int, name, path string, before *syscall.Stat_t) (State, error)
 	stable := false
 	if fstatat(dfd, name, &after, _AT_SYMLINK_NOFOLLOW) == nil {
 		if fi2, err := statInfo(name, &after); err == nil && stampOf(fi2) == stampOf(fi) {
-			stable = true
+			// A replacement link can reuse the inode and timestamps. Confirm its target.
+			current, err := readlinkat(dfd, name)
+			stable = err == nil && current == target
 		}
 	}
 	uid, gid := owner(fi)
