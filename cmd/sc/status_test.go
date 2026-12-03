@@ -864,6 +864,40 @@ func TestStatusConsoleChangedGrubMenu(t *testing.T) {
 	}
 }
 
+// /boot is unmounted in the rescue boot. Without findmnt the console
+// can compare the required mount's recorded type to the healthy fstab.
+func TestStatusConsoleBootMountTypeChanged(t *testing.T) {
+	const path = "/etc/fstab"
+	const old = "/dev/null /boot ext4 defaults 0 2\n"
+	for _, tc := range []struct {
+		line   string
+		recipe bool
+	}{
+		{"/dev/null /boot xfs defaults 0 2\n", true},
+		{"/dev/null /boot xfs nofail 0 2\n", false},
+		{"/dev/null /boot auto defaults 0 2\n", false},
+		{"/dev/null /boot ext3 defaults 0 2\n", false},
+		{"/dev/zero /boot xfs defaults 0 2\n", false},
+		{"/dev/null /boot xfs defaults 0 2\n" + old, false},
+	} {
+		t.Run(strings.TrimSpace(tc.line), func(t *testing.T) {
+			_, _, home := statusEnv(t, "ro fstab=no systemd.unit=rescue.target", true)
+			testHookChecks = func(c *check.Checks) { c.Graph = check.DefaultGraph() }
+			fakeMounts(t, tc.line, rootMount)
+			good := labRecord(t, home, path, old)
+			if err := boot.Record(home, labB1, "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+				t.Fatal(err)
+			}
+			labRecord(t, home, path, tc.line)
+			r := sc(t, "status", "--console")
+			recipe := "To put /etc/fstab back:\n  mount -o remount,rw /\n  sc restore " + good + "\n  sync\n  systemctl daemon-reload\n  systemctl reboot\n"
+			if r.code != 0 || r.stderr != "" || strings.Contains(r.stdout, recipe) != tc.recipe {
+				t.Fatalf("%+v", r)
+			}
+		})
+	}
+}
+
 // labConsole is sc status --console as the lab's guest prints it from the
 // drop-in: in boot 3's rescue.service after boot 2 ended as outcome a (no
 // verdict), b (bad, in emergency mode) or c (bad, emergency mode over),

@@ -70,9 +70,9 @@ func newStatusCmd() *cobra.Command {
 failed since, and list each recorded file that changed since that boot,
 newest first, with the worst problem its change added. For the newest
 change that added a blocker or an error, it gives the commands that put
-the file back as it was. In rescue mode, if GRUB menu syntax could not
-be checked and the menu changed, it can also show how to restore the
-version recorded at a healthy boot. Exit status 2 when a boot failed since the last
+the file back as it was. In rescue mode, it can also show how to restore a changed GRUB menu
+or /boot filesystem type from a healthy boot when validation is unavailable.
+Exit status 2 when a boot failed since the last
 healthy one or a change added a blocker or an error.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error { return runStatus(cmd, console) },
@@ -493,7 +493,7 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		c.Run.Dirs = []string{}
 	}
 	var worst check.Severity
-	var menuUndo *entry
+	var optionalUndos []*entry
 	for i := range entries {
 		e := &entries[i]
 		// Compared with the version at the line: the last healthy boot's,
@@ -517,15 +517,14 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		if e.before == nil && (o.Kind == store.KindDeleted || o.RowID != e.row.RowID) {
 			e.before = &o.Change
 		}
-		e.problem, e.sev = statusProblem(ctx, c, s, e.row, e.before)
+		e.problem, e.sev = statusProblem(ctx, c, s, e.row, e.before, atHealthyBoot && mode == "rescue")
 		worst = max(worst, e.sev)
-		// A broken menu can stop GRUB before Linux records a failed boot.
-		// Offer its saved version as an option only when its bytes changed
-		// since a healthy boot and we can actually read the old content.
-		if mode == "rescue" && e.row.Path == "/boot/grub/grub.cfg" && e.problem == menuSyntaxUnchecked &&
+		if e.problem == changedBootType {
+			optionalUndos = append(optionalUndos, e)
+		} else if mode == "rescue" && e.row.Path == "/boot/grub/grub.cfg" && e.problem == menuSyntaxUnchecked &&
 			atHealthyBoot && e.before.Kind == store.KindFile && e.before.Blob != e.row.Blob {
 			if _, err := s.Blob(e.before.Blob); err == nil {
-				menuUndo = e
+				optionalUndos = append(optionalUndos, e)
 			}
 		}
 	}
@@ -539,8 +538,8 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		}
 	}
 
-	if undo == nil {
-		undo = menuUndo
+	if undo == nil && len(optionalUndos) == 1 {
+		undo = optionalUndos[0]
 	}
 
 	// The menu flag is still set, so the next boot shows the menu, when a
@@ -558,7 +557,9 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		if undo == nil {
 			return
 		}
-		if undo == menuUndo {
+		if undo.problem == changedBootType {
+			fmt.Fprintln(w, "\nIf /boot failed to mount, you can restore the earlier fstab.")
+		} else if undo.problem == menuSyntaxUnchecked {
 			fmt.Fprintln(w, "\nIf the GRUB menu failed, you can restore its earlier version.")
 		}
 		statusUndo(w, c, *undo, during, mode, ro, console, menuSet)
@@ -664,6 +665,7 @@ func healthyLine(boots []boot.Boot, li int) (boot.Boot, bool) {
 }
 
 const menuSyntaxUnchecked = "menu syntax unchecked"
+const changedBootType = "/boot filesystem type changed"
 
 // statusProblem is the PROBLEM column of a changed path: for a file with
 // a checker, the worst finding its change added, as sc edit judges an
@@ -676,7 +678,7 @@ const menuSyntaxUnchecked = "menu syntax unchecked"
 // directory, which systemd reads in its place: the package's under
 // /usr/lib once it has taken over a hand install (M5's sign-off), the
 // distribution's once an override goes; the undo would hide it again.
-func statusProblem(ctx context.Context, c *check.Checks, s *store.Store, r store.Row, before *store.Change) (string, check.Severity) {
+func statusProblem(ctx context.Context, c *check.Checks, s *store.Store, r store.Row, before *store.Change, healthyRescue bool) (string, check.Severity) {
 	checker := c.GraphInUse().Checker(r.Path)
 	checked := checker != ""
 	switch r.Kind {
@@ -714,8 +716,11 @@ func statusProblem(ctx context.Context, c *check.Checks, s *store.Store, r store
 		return "not checked", 0
 	}
 	var had []check.Finding
+	var bootTypeChanged bool
 	if before != nil && before.Kind == store.KindFile {
 		if b, err := s.Blob(before.Blob); err == nil {
+			bootTypeChanged = healthyRescue && checker == "fstab" && r.Path == "/etc/fstab" && len(rep.Notes) > 0 &&
+				check.BootMountTypeChanged(b, data)
 			if hr, err := c.CheckVersion(ctx, r.Path, b, check.Meta{Mode: before.Mode, UID: before.UID, GID: before.GID}); err == nil {
 				had = hr.Findings
 			}
@@ -727,6 +732,8 @@ func statusProblem(ctx context.Context, c *check.Checks, s *store.Store, r store
 		switch {
 		case rep.Unchecked:
 			return "not checked", 0
+		case bootTypeChanged:
+			return changedBootType, 0
 		case checker == "grubcfg" && len(rep.Notes) > 0:
 			return menuSyntaxUnchecked, 0
 		case rep.Incomplete:

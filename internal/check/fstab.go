@@ -104,6 +104,34 @@ func FstabTargets(data []byte) []string {
 	return out
 }
 
+// BootMountTypeChanged reports a switch between distinct local filesystem
+// types on the same mandatory /boot device. A healthy fstab supplies a
+// recovery option when findmnt is unavailable, not proof of the on-disk type.
+func BootMountTypeChanged(before, after []byte) bool {
+	required := func(data []byte) (fstabEntry, bool) {
+		entries, bad := parseFstab(data)
+		var boot fstabEntry
+		for _, e := range entries {
+			if filepath.Clean(e.target) != "/boot" {
+				continue
+			}
+			if boot.line != 0 || !blockFS[e.fstype] || e.fstype == "auto" || e.severity() != Blocker ||
+				slices.Contains(e.opts, "bind") || slices.Contains(e.opts, "rbind") {
+				return fstabEntry{}, false
+			}
+			boot = e
+		}
+		return boot, boot.line != 0 && len(bad) == 0
+	}
+	old, ok := required(before)
+	now, current := required(after)
+	if !ok || !current || old.source != now.source {
+		return false
+	}
+	same, maybe := sameFS(now.fstype, old.fstype)
+	return !same && !maybe
+}
+
 // Unmangle undoes the octal escapes of fstab and /proc/self/mountinfo
 // (\040 is a space).
 func Unmangle(s string) string { return unmangle(s) }
