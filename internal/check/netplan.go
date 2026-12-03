@@ -86,7 +86,13 @@ func checkNetplan(ctx context.Context, c *Checks, in input) ([]Finding, []string
 	}
 	res, vnotes, ok, err := c.validate(ctx, in, netplanGenerate, "--root-dir", root)
 	notes = append(notes, vnotes...)
-	if err != nil || !ok || res.Exit == 0 {
+	if err != nil || !ok {
+		return nil, notes, err
+	}
+	if res.Exit == 0 {
+		if len(others) == 0 && len(notes) == 0 {
+			return netplanNIC(in, root, c.netplanRoot), notes, nil
+		}
 		// With exit 0 what it says are warnings: a deprecated key, or a
 		// file others may read (not sc's copies, which are 0600).
 		return nil, notes, err
