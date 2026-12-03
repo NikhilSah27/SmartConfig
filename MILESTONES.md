@@ -20,12 +20,40 @@ Current: **M6 is under way.** The first 13 commits and step 2
 (`sc check --tsv`) are integrated. Step 4 provides authenticated guest
 access and read-only boot evidence. Step 5 is complete with the approved fixture and transcript coverage.
 Step 6 verified the boot assessor against archived failures and a fresh authenticated reboot.
-Eight of the 17 M6 steps are complete (0–6 and 9). Step 7 is in progress.
-45 of 85 catalogue cases have independently replayed candidate labels (52.9%),
-including all 15 designated harmless controls. Fstab, GRUB, hosts, sysctl
-and udev meet their coverage minimums. Of the original 83 cases, 43 have
-been measured and 40 still need evidence. See
-[the evaluation plan](docs/M6_PLAN.md).
+Steps 0–11 and the step 13 baseline report are complete. Step 7 froze all 85
+reviewed labels and verified the archived evidence. The set includes all 15
+designated harmless controls and meets every consumer coverage minimum.
+All 83 original case IDs have reviewed current definitions. Step 8 measured all 85
+cases, with 80 of 80 changes recorded within watcher scope and 81 successful restores
+in 82 attempts. Case #50 needed a harness repair after the restore ownership check
+refused to write. Step 10 verified 1,064 generated checks on the installed guest.
+All 331 neutral cases were clean and every result replayed. Step 11 passed the packaged rescue scenario in
+UEFI and BIOS. Step 12 has four UEFI verdicts across five distinct paths.
+The missing data-device path recovered. In the separate boot-mount failure
+and both root-UUID cases, GRUB started Linux before offering a rescue menu.
+The damaged-menu case has no verdict. The step 13 pre-triage baseline replayed
+byte for byte from the catalogue and factory archives. [Baseline report](eval/REPORT.md) · [Evaluation plan](docs/M6_PLAN.md).
+
+### M6 evaluation limits and follow-up
+
+The first [score report](eval/REPORT.md) names each of the 23 missed cases and 17
+severity disagreements across the three measured surfaces. The following limits
+explain why particular adverse changes can still pass the check.
+
+| Area | What the baseline missed and why |
+| --- | --- |
+| Account access | A mistyped administrator home can hide an SSH key. The checker cannot infer all home-mount and authorized-key arrangements. |
+| Network | Disabling DHCP and specifying an off-subnet gateway both cut off this guest. Other addresses, on-link routes and policy routing can make these configurations valid. |
+| SSH and sudo policy | An effective allowlist can exclude all local admins, and removing a sudo group grant can remove the owner's last grant. Includes, aliases, dynamic identity sources and conditional policies complicate this inference. A setting inside a valid SSH Match block can also differ from the operator's intent. |
+| Filesystem and boot | NFS helper availability, a missing requested init and a missing default kernel gave measured outcomes with consumer-specific fallbacks. The current checks do not predict those outcomes. |
+| Local policy and service wiring | Required host aliases, malformed entries skipped by the hosts parser, intended system limits and the runtime effect of unit symlinks remain gaps. The watcher can record a link change without validating its target. |
+| PAM and permission fixtures | PAM has no check-only validator in this milestone. The shadow, preload and two sudoers permission fixtures measure specific behavior on isolated paths. Their findings do not establish production-path coverage. |
+
+Two new rules cover the missing local root UUID in GRUB defaults and generated
+menus, and a mistyped permanent MAC address in the sole active networkd uplink
+profile. The tests use the original catalogue edits. Their effect on aggregate
+catch rates requires a fresh installed-package run. Existing severity decisions
+and the refused restore of the private PAM fixture remain under review.
 
 M5 is done (tag `m5` on `8f91158`, 2026-10-09). Plan
 [docs/M5_PLAN.md](docs/M5_PLAN.md): its questions ran on the

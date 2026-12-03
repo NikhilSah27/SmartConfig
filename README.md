@@ -46,9 +46,13 @@ after a failed boot.
 `.deb`, `smartconfig`, that installs, upgrades, removes and purges
 cleanly on Ubuntu 24.04 and takes over a hand install (see "Install").
 
-**Milestone 6 is under way.** The incident catalogue and scorer are in
-the repository, and `sc check --tsv` provides machine-readable findings.
-The live evaluation is still ahead. See [the M6 plan](docs/M6_PLAN.md).
+**Milestone 6 is under way.** On the installed Ubuntu 24.04 guest, the editor
+refused 32 of 55 eligible edits with a measured adverse effect. All 15 harmless
+catalogue controls and 331 neutral mutants added zero findings. One of 82
+attempted restores required the harness to repair the fixture. The baseline
+includes each miss, the affected surface and its measured outcome.
+[Baseline report](eval/REPORT.md) · [Evaluation guide](eval/README.md).
+
 Milestone 7 is a proposed opt-in local model (`sc why`). [MILESTONES.md](MILESTONES.md) lists both and the open
 work that no milestone owns yet.
 
@@ -339,8 +343,8 @@ console, M4 gives you:
   `journalctl -xb` works while you are in it, and after the reboot
   `journalctl --list-boots` does not list it.
 
-This is the rescue boot in the QEMU lab (`make lab-e2e`), after a bad
-fstab line and one failed boot:
+This transcript came from the October M4 rescue lab after a bad fstab line
+and one failed boot.
 
 ```
 This boot:     08156d46 (rescue), root read-only
@@ -364,7 +368,9 @@ Press Enter for maintenance
 (or press Control-D to continue):
 ```
 
-Press Enter and type the commands. The next boot is normal and its
+The current lab provisions a root password for each disposable overlay.
+At the maintenance password prompt it authenticates before running the
+commands shown in the report. The next boot is normal and its
 verdict is ok. The menu shows once more, because the rescue boot cannot
 clear its flag; the first entry, Ubuntu, is the one to pick. End with
 `systemctl reboot`, not "exit" or Control-D: those go on to the desktop

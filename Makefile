@@ -93,8 +93,23 @@ lab-clean:
 
 # Step 7 works from a run's recorded labels and the evidence paths they cite.
 export EVAL_LABELS ?= eval/labels.json
-.PHONY: eval-review eval-freeze
+export EVAL_SIGNOFF ?= $(HOME)/smartconfig-work/signoff
+.PHONY: eval-review eval-freeze eval-baseline
 eval-review:
-	@$(LAB) lab/label_review.py review "$$EVAL_LABELS"
+	@$(LAB) lab/label_review.py review "$$EVAL_LABELS" --signoff "$$EVAL_SIGNOFF"
 eval-freeze:
-	@$(LAB) lab/label_review.py freeze "$$EVAL_LABELS"
+	@$(LAB) lab/label_review.py freeze "$$EVAL_LABELS" --signoff "$$EVAL_SIGNOFF"
+
+# Re-score the two archived baseline runs. The report goes to stdout.
+eval-baseline:
+	@$(LAB) lab/eval_baseline.py --signoff "$$EVAL_SIGNOFF"
+
+# Verify frozen observations and reboot a fresh installed-server control guest.
+.PHONY: eval-truth
+eval-truth:
+	@$(LAB) lab/eval_truth.py --signoff "$$EVAL_SIGNOFF" $(EVAL_TRUTH_ARGS)
+
+# Measure the installed release candidate in a disposable guest.
+.PHONY: eval
+eval: deb
+	@$(LAB) lab/eval_candidate.py --deb "dist/smartconfig_$(VERSION)_amd64.deb" --signoff "$$EVAL_SIGNOFF" $(EVAL_ARGS)

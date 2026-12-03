@@ -12,7 +12,7 @@ overlay of the reference image (vm.py provision):
   boot 2  broken    nothing is typed: the disk times out, local-fs.target
                     fails, emergency mode (outcome a, b or c); a hard reset
   boot 3  rescue    GRUB's menu shows by itself; "SmartConfig rescue" is
-                    picked; sc's report stands above the prompt; Enter gives
+                    picked; sc's report stands above the prompt; the owner authenticates for
                     a root shell; the report's commands put /etc/fstab back
   boot 4  healthy   the menu once more, left alone; the ok verdict clears it
   boot 5  normal    no menu again (--no-boot5 leaves it out); poweroff
@@ -45,6 +45,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import sys
 import threading
@@ -228,7 +229,8 @@ GRUB_PROMPT_RX = r"(?:^|\s)grub> "
 COUNTDOWN_RX = r"The highlighted entry will be executed automatically in (\d+)s\."
 BAD_TIME_RX = r"Timed out waiting for device [^\n]*" + re.escape(BAD_TAIL)
 LOCALFS_DEPEND_RX = r"Dependency failed for local-fs\.target"
-PROMPT_RX = r"Press Enter for maintenance"
+PROMPT_RX = r"Give root password for maintenance"
+MAINTENANCE_RX = r"Press Enter for maintenance|" + PROMPT_RX
 PROMPT_END_RX = r"\(or press Control-D to continue\): "
 LOGIN_RX = r"\b%s login: " % re.escape(HOST)
 SHELL_RX = r"root@[\w.-]+:[^\n]*# "
@@ -290,7 +292,7 @@ REGISTRY = collections.OrderedDict((r[0], CheckSpec(*r)) for r in (
     ("3.4", "M4", "H", "S", "Command line is the rescue entry's (EXP_RESCUE)"),
     ("3.5", "M4", "H", "S", "before the prompt: no bad-device wait, no local-fs failure"),
     ("3.6", "M4", "H", "S", "the report matches console-rescue-<outcome>.golden; 80 columns; 25 rows to the prompt"),
-    ("3.7", "M4", "H", "C", "Enter gives a # prompt with no password"),
+    ("3.7", "M4", "H", "C", "the per-guest maintenance password gives a # prompt"),
     ("3.8.ro", "M4", "H", "C", "rescue: / is mounted ro"),
     ("3.8.mounts", "M4", "F", "C", "rescue: /boot and /mnt/backup not mounted; rescue.target active"),
     ("3.8.units", "M4", "F", "C", "rescue: sc-boot-seen ConditionResult=no; sc-boot-ok never started"),
@@ -977,10 +979,10 @@ def getty_hangup(text):
     """Evidence (lines) in boot 2's serial text that the console getty
     hung up the emergency shell: the shell returning after the first
     emergency prompt. [] if none."""
-    first = text.find("Press Enter for maintenance")
-    if first < 0:
+    first = re.search(MAINTENANCE_RX, text)
+    if first is None:
         return []
-    return [m.group(0) for m in HANGUP_RX.finditer(text) if m.start() > first]
+    return [m.group(0) for m in HANGUP_RX.finditer(text) if m.start() > first.start()]
 
 
 # The getty's banner (/etc/issue) above its login prompt.
@@ -1354,7 +1356,7 @@ class E2E:
         self.stage = None
         self.staged = False
         self.shell = False  # a root shell on the serial console (boot 3)
-        self.at_prompt = False  # boot 3's "Press Enter for maintenance" is waiting
+        self.rescue_password = None  # created only for this overlay, never stored in evidence
         self.boot2_mark = None
         self.settle_until = 0.0
         self.cur_vga = None  # bios: the VGA watch of the boot the last reset began
@@ -1592,6 +1594,7 @@ class E2E:
     def _on_event(self, ev):
         # QMP's reader thread, before wait_event can return the event.
         if ev["event"] in ("RESET", "SHUTDOWN"):
+            self.shell = False
             self.marks[ev["seq"]] = self.mux.mark("%s#%d" % (ev["event"], ev["seq"]))
 
     def new_boot(self, ev):
@@ -2353,6 +2356,7 @@ class E2E:
         self.check_03(f)
 
         self.at("0.4")
+        self.provision_rescue_password()
         r = self.ssh("sudo -n sh %s/install.sh" % GUEST_DIR, 2 * self.b("BUDGET_CMD_SC"))
         ev = self.save("install.txt", r.out + ("-- stderr\n" + r.err if r.err.strip() else ""))
         inst = parse_kv(r.out)
@@ -2372,6 +2376,18 @@ class E2E:
         self.check_06(inst, f, ev)
         self.at("0.7")
         self.check_07(f)
+
+    def provision_rescue_password(self):
+        """Install a per-overlay credential over the owner's key-authenticated SSH."""
+        password = secrets.token_hex(24)
+        command = ('test "$(id -un)" = owner && test "$(hostname -s)" = sclab && '
+                   'sudo -n /usr/sbin/chpasswd && sudo -n passwd -S root')
+        result = labvm.ssh(self.machine.ssh_port, self.key, command, self.left(self.b("BUDGET_CMD")),
+                           input="root:" + password + "\n")
+        if not result.ok or result.out.split()[:2] != ["root", "P"]:
+            raise LabError("could not provision the maintenance credential in the guest")
+        self.rescue_password = password
+        self.log("verified a per-guest root maintenance credential over owner SSH")
 
     def check_03(self, f):
         p = []
@@ -2814,13 +2830,13 @@ class E2E:
 
         self.at("2.3")
         k = g["kernel"].start
-        h1 = self.wait_for(a, [BAD_TIME_RX, LOGIN_RX, PROMPT_RX], self.b("BUDGET_KERNEL_RESCUE"), start=k,
+        h1 = self.wait_for(a, [BAD_TIME_RX, LOGIN_RX, MAINTENANCE_RX], self.b("BUDGET_KERNEL_RESCUE"), start=k,
                            what="the bad device's timeout")
         if h1 is None:
             raise LabError("no device timeout, prompt or login %d s after the kernel" % self.b("BUDGET_KERNEL_RESCUE"))
         h2 = None
         if h1.index == 0:
-            h2 = self.wait_for(a, [LOCALFS_DEPEND_RX, LOGIN_RX, PROMPT_RX], self.b("BUDGET_POLL"), start=h1.start,
+            h2 = self.wait_for(a, [LOCALFS_DEPEND_RX, LOGIN_RX, MAINTENANCE_RX], self.b("BUDGET_POLL"), start=h1.start,
                                what="local-fs.target's failure")
         p = []
         if h1.index != 0:
@@ -2941,6 +2957,27 @@ class E2E:
             time.sleep(self.b("SSH_PROBE_EVERY"))
         return outcome or "a", b2, state, mu, ssh_seen
 
+    def emergency_golden(self, lines, outcome, b2):
+        golden = console.load_golden("emergency")
+        if not b2 or outcome not in ("b", "c") or len(lines) < 3 or not lines[2].startswith("Failed since:"):
+            return golden
+        # The verdict and emergency.service run concurrently. If the report
+        # already shows this boot's verdict, independently bind every field.
+        boots = self.boots_text(strict=True)
+        after = failed_after(boots_entries(boots), self.v["B1"])
+        if not (ok_line_rx(self.v["B1"]).search(boots) and seen_line_rx(b2).search(boots) and
+                after and len(after) == 1 and after[0][0] == b2 and boots_reason(after) == outcome):
+            return golden
+        bad = after[0][1]["bad"]
+        if not bad_line_rx(b2).fullmatch("%s bad %s" % (b2, bad)):
+            return golden
+        stamp = bad.split()[0]
+        when = self.ssh("date -d @%s '+%%m-%%d %%H:%%M'" % int(stamp), self.b("BUDGET_CMD"))
+        if when.rc or not re.fullmatch(r"\d\d-\d\d \d\d:\d\d", when.out.strip()):
+            raise LabError("could not read the guest-local time of the boot verdict")
+        expected = "Failed since:  1 boot, last %s: %s" % (when.out.strip(), RESCUE_REASONS[outcome])
+        return golden.replace("\nscd:", "\n" + expected + "\nscd:", 1)
+
     def check_emergency_report(self, a, outcome, b2):
         """2.5 (F in every outcome): the report above the emergency
         shell, held to the golden. Plan A7 found it lost when the console
@@ -2991,7 +3028,7 @@ class E2E:
         bind = {"GOOD": self.v["GOOD"], "BAD": self.v["BAD"], "B1": self.v["B1"], "N": self.v["N"]}
         if b2:
             bind["B2"] = b2
-        res = console.match_golden(lines, console.load_golden("emergency"), bind)
+        res = console.match_golden(lines, self.emergency_golden(lines, outcome, b2), bind)
         if not b2 and res.ok:
             self.v["B2_short"] = res.values.get("B2:8")
         self.save("report-emergency.txt", "\n".join(blk.lines))
@@ -3043,13 +3080,13 @@ class E2E:
 
         self.at("3.5")
         gaps = len(self.mux.gaps)
-        p = self.wait_for(a, [PROMPT_RX, LOGIN_RX], self.b("BUDGET_KERNEL_RESCUE"), start=g["kernel"].start,
-                          what="the rescue prompt")
+        p = self.wait_for(a, [PROMPT_RX, LOGIN_RX, r"Press Enter for maintenance", SHELL_RX],
+                          self.b("BUDGET_KERNEL_RESCUE"), start=g["kernel"].start, what="the rescue prompt")
         if p is None:
-            self.ran_out("3.5", a, gaps, "no 'Press Enter for maintenance' %d s after the kernel"
+            self.ran_out("3.5", a, gaps, "no root password challenge %d s after the kernel"
                          % self.b("BUDGET_KERNEL_RESCUE"))
-        if p.index == 1:
-            self.record("3.5", problems=["a login prompt instead of the rescue prompt"], evidence=self.sev(p.start))
+        if p.index != 0:
+            self.record("3.5", problems=["expected root password challenge, saw %s" % p.text], evidence=self.sev(p.start))
         pe = self.wait_for(a, [PROMPT_END_RX], 60, start=p.start, what="the prompt's second line")
         before = self.con.text(a.mark.txt, p.start)
         bad = [x for x in (re.search(BAD_TIME_RX, before), re.search(LOCALFS_DEPEND_RX, before)) if x]
@@ -3058,30 +3095,37 @@ class E2E:
                     expected="no TIME for %s, no DEPEND for local-fs" % BAD_TAIL, source="fstab=no",
                     evidence=self.sev(g["kernel"].start, p.end))
 
-        self.at_prompt = True
         self.at("3.6")
         self.check_rescue_report(a, (pe or p).end)
 
         self.at("3.7")
-        start = self.con.size()
-        gaps = len(self.mux.gaps)
-        if not self.con.send("\r", 0):
-            raise LabError("could not send Enter on serial")
-        h = self.wait_for(a, [SHELL_RX, r"Password:", r"Login incorrect|Cannot open access to console"],
-                          self.b("BUDGET_CMD"), start=start, what="the root shell")
-        if h is None:
-            self.ran_out("3.7", a, gaps, "no shell prompt %d s after Enter" % self.b("BUDGET_CMD"))
-        self.at_prompt = False
-        self.record("3.7", problems=[] if h.index == 0 else ["%r instead of a # prompt" % h.text], seen=h.text,
-                    expected="root@sclab:~# , no Password:", source="Ubuntu sulogin (locked root)",
-                    evidence=self.sev(start, h.end))
-        self.shell = True
+        h = self.authenticate_rescue(a, p, "3.7")
+        self.record("3.7", seen=h.text, expected="authenticated root shell", source="Ubuntu sulogin",
+                    evidence=self.sev(p.start, h.end))
         r = self.con.prepare_shell(self.b("BUDGET_CMD"))
         if r.rc != 0:
             raise LabError("preparing the shell (stty cols 200; export ...) gave %s" % (r.rc,))
 
         self.check_rescue_facts(a)
         self.run_undo(a)
+
+    def authenticate_rescue(self, a, prompt, cid):
+        """Send a secret only at a complete and still-current sulogin challenge."""
+        challenge = PROMPT_RX + r"\s+" + PROMPT_END_RX + r"\Z"
+        if self.rescue_password is None or not re.fullmatch(challenge, self.con.text(prompt.start)):
+            self.record(cid, problems=["no current root password challenge"], strength="H")
+        start = self.con.size()
+        if not self.con.send_secret(self.rescue_password):
+            raise LabError("could not send the maintenance credential")
+        gaps = len(self.mux.gaps)
+        hit = self.wait_for(a, [SHELL_RX, MAINTENANCE_RX, r"Login incorrect|Cannot open access to console"],
+                            self.b("BUDGET_CMD"), start=start, what="the authenticated root shell")
+        if hit is None:
+            self.ran_out(cid, a, gaps, "no shell after the maintenance credential")
+        if hit.index != 0:
+            self.record(cid, problems=["maintenance authentication failed"], strength="H", evidence=self.sev(start, hit.end))
+        self.shell = True
+        return hit
 
     def check_rescue_report(self, a, prompt_end):
         """3.6: the report above the rescue prompt against the golden of
@@ -3105,7 +3149,7 @@ class E2E:
         self.v["reason"] = reason
         rows = console.screen_rows(blk.screen) if blk.screen is not None else None
         if rows is None:
-            problems.append("no 'Press Enter for maintenance' after the report")
+            problems.append("no maintenance prompt after the report")
             strength = "H"
         elif rows > 25:
             problems.append("%d rows from the report to the prompt, more than 25" % rows)
@@ -3584,21 +3628,16 @@ class E2E:
         p = [] if "fstab=no" in line.split() else ["the kernel started without fstab=no: %s" % line[-120:]]
         # As boot 3's waits (ran_out): a stall or a host pause is the lab's.
         gaps = len(self.mux.gaps)
-        pr = self.wait_for(a, [PROMPT_RX], self.b("BUDGET_KERNEL_RESCUE"), start=g["kernel"].start, what="the rescue prompt")
+        pr = self.wait_for(a, [PROMPT_RX, r"Press Enter for maintenance", SHELL_RX, LOGIN_RX],
+                           self.b("BUDGET_KERNEL_RESCUE"), start=g["kernel"].start, what="the rescue prompt")
         if pr is None:
             self.ran_out("6.4", a, gaps, "no %r %d s after the kernel" % (PROMPT_RX, self.b("BUDGET_KERNEL_RESCUE")))
-        self.at_prompt = True
-        start = self.con.size()
-        gaps = len(self.mux.gaps)
-        if not self.con.send("\r", 0):
-            raise LabError("could not send Enter on serial")
-        h = self.wait_for(a, [SHELL_RX], self.b("BUDGET_CMD"), start=start, what="the root shell")
-        if h is None:
-            self.ran_out("6.4", a, gaps, "no root shell %d s after Enter" % self.b("BUDGET_CMD"))
-        self.at_prompt = False
+        if pr.index != 0:
+            self.record("6.4", problems=["expected root password challenge, saw %s" % pr.text])
+        self.wait_for(a, [PROMPT_END_RX], 60, start=pr.start, what="the full maintenance prompt")
+        self.authenticate_rescue(a, pr, "6.4")
         if p:
             self.record("6.4", problems=p, seen=line[-120:], evidence=self.sev(hit.start, self.con.size()))
-        self.shell = True
         since = self.qmp.mark()
         if not self.con.line("systemctl reboot"):
             raise LabError("could not type systemctl reboot")
@@ -3855,11 +3894,6 @@ class E2E:
         try:
             if self.machine is None or not self.machine.alive() or not self.staged:
                 return None
-            if self.at_prompt and not self.shell:
-                # Stopped at boot 3's prompt (3.6): Enter, as 3.7 would have.
-                start = self.con.size()
-                self.con.send("\r", 0)
-                self.shell = self.con.expect([SHELL_RX], left(60), start=start, advance=False) is not None
             if self.shell:
                 r = self.con.cmd("sh %s/facts.sh dump" % GUEST_DIR, left(300))
                 out = r.out

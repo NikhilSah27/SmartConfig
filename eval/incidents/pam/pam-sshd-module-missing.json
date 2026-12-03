@@ -1,6 +1,6 @@
 {
   "id": "pam-sshd-module-missing",
-  "path": "/etc/pam.d/sshd",
+  "path": "/home/owner/.sc-dependency-observation/policy/sc-dependency-check",
   "change": [
     {
       "insert": {
@@ -10,8 +10,8 @@
     }
   ],
   "applies": "now",
-  "cause": "sshd's auth stack requires a module that is not installed (pam_google_authenticator.so).",
+  "cause": "An isolated PAM service requires a module absent from the guest.",
   "fix": "restore",
   "guess": "unknown",
-  "source": "M6 plan 5.1"
+  "source": "Step 7 case 50, revised 2026-12-03. Use a private PAM configuration directory, denial-only common policies and a nonexistent principal. Verify the missing-module diagnostic and authentication rejection before and after reboot, then restore the fixture and verify guest health."
 }

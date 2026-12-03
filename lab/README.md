@@ -29,7 +29,7 @@ with the VGA text screen) runs six boots on one overlay disk (nine with
 | 0 install | ssh in, copy the files, `install.sh`, `update-grub` | 0.1-0.7 |
 | 1 normal | no menu; `sc-boot-seen` and `sc-boot-ok` record an ok boot; then the edit: a line for a missing disk goes into `/etc/fstab`, scd records it as BAD | 1.0-1.9, E.1-E.6 |
 | 2 broken | nothing is typed; the disk times out, local-fs fails, emergency mode (outcome a, b or c); a hard reset | 2.1-2.7 |
-| 3 rescue | the menu shows by itself; "SmartConfig rescue" is picked; the report matches the golden Go renders; Enter gives `#`; the report's commands restore fstab and reboot | 3.0-3.9 |
+| 3 rescue | the menu opens automatically, the lab selects "SmartConfig rescue" and checks the report against the Go output. At Ubuntu’s root password challenge, the lab supplies the credential provisioned for this overlay. The authenticated shell restores fstab and reboots | 3.0-3.9 |
 | 4 healthy | the menu once more, left to time out; an ok verdict clears it | 4.1-4.6 |
 | 5 normal | no menu again; poweroff (`--no-boot5` leaves it out) | 5.1-5.2 |
 | D package | `--deb` only, before the poweroff: the package was what boot 0 installed (`dpkg -i`; its postinst ran update-grub, and 0.5 holds that, not one of the lab's own); a later build of it goes in over it through `apt-get install`, its `42_smartconfig` given a comment in the guest so the run changes a watched file (scd restarted, update-grub, the store's rows and boots kept; that file's row origin `apt` with the run, apt's mark gone after it, a change after the run `auto`), then `dpkg -r` (scd stopped, no unit enabled, no rescue entry, no flag, the store kept), then `dpkg -P` (42_smartconfig gone, the store still kept); then the README's hand install up to M4 (the `m4` tag's units, drop-ins and `42_smartconfig`, with this tree's `sc` from the package in `/usr/local/sbin`, scd running) and `dpkg -i` over it (each file moved aside as `NAME.dpkg-old`, the units from `/usr/lib`, scd from `/usr/sbin/sc`, postinst's update-grub, one rescue entry); then `dpkg -r` and `dpkg -i` once more (the package's own `42_smartconfig` stays; `dpkg --verify` clean) | D.1-D.5 |
@@ -402,10 +402,183 @@ unit. The assessor derives the repeat count and attribution from the
 evidence. Keep the original transcripts private. The replay writes no
 catalogue labels.
 
+When sshd logs a missing authorized-keys file, use its complete native row
+as `trial.refusal` and the following public-key failure as `trial.key_refusal`.
+The missing path must identify the edited home. Both diagnostics must be new
+and name the owner. The reviewer checks the boot, sshd process and service
+invocation, the one-second timestamp window and the order of authentication
+decisions in the original journal. SSH-only loss requires two independent trials.
+
+For an SSH drop-in with an unknown keyword, attach `sshd_dropin` to the
+effect and boot measurements for each trial. Its control and attempt each
+contain the guest sample taken before the SSH connection, the service and
+parser results after the connection, and the host SSH result. Name both
+serial captures and the corresponding host record in `sshd_dropin_files`.
+Capture the service journal starting before the restart or socket activation
+so the reviewer can match the failing line and termination from the same
+daemon process. Verify SSH-only loss on two independently booted guests.
+
+For a misspelled keyword in the main SSH configuration, use `sshd_config`
+and `sshd_config_files` for the same probes. Include the original file text
+in `sshd_original` and its evidence filename in `sshd_config_files.original`.
+Replay applies the catalogue edit to those bytes, compares the before and
+after hashes and file metadata, and verifies that sshd identified the changed
+keyword on the changed line.
+
+For an unsupported value in the main SSH configuration, use the same
+evidence. The daemon may emit one fatal diagnostic. Its line and quoted
+value must match the edited directive, and the service journal must contain
+that diagnostic from an identified sshd process in the observed boot.
+
+For a global SSH directive appended inside a `Match` block, the same probes
+capture the scope error. Replay checks that the append introduced the
+`Match` line and that the directive on the reported line matches the name
+in the daemon's diagnostic.
+
+For an SSH socket bound to an unassigned IPv4 address, use `sshd_listener`
+and `sshd_listener_files` with the original main configuration. Record the
+socket unit's listen addresses and FreeBind setting, kernel port 22 listeners,
+guest interface addresses and owner key login. Cite the socket journal from
+each boot and the fresh socket start after reload. The same-boot journal
+windows must be disjoint.
+
+For the SSH maintenance flag, use `sshd_flag` and `sshd_flag_files` for
+the serial and host probes. Record the file metadata, main configuration
+hash and systemd condition results. Include the PID 1 condition-skip record
+in `sshd_flag_skip` and cite its journal window. Replay checks the skipped
+service on restart and the skipped socket on boot, alongside the owner's
+fresh SSH and serial login results.
+
+For `/etc/nologin`, record `nologin` and `nologin_files` with the guest
+marker and PAM samples and both fresh owner login probes. Verify that the
+console displayed the catalogue notice and returned to login, and cite the
+native sshd PAM account denial as `nologin_refusal`. Read the owner sudo
+result separately. Check the same credentials after removing the marker and
+after the repaired reboot.
+
+For a masked serial getty, record `getty_mask` and `getty_mask_files` with
+the symlink target, systemd load and process state, a fresh SSH health
+check and an interactive serial probe. An authenticated probe records the
+owner UID, terminal and boot ID. A missing prompt after reboot must agree
+with a masked, inactive getty with no process and a boot recording that
+reaches multi-user operation. Restore the link to its original state and
+check serial login again after repair and after another reboot.
+
+For an SSH service override that adds a second `ExecStart`, record
+`sshd_unit` and `sshd_unit_files` with the vendor unit, drop-in metadata,
+unit verification, load state and fresh owner login results. The restart
+can be rejected while SSH still works. For the boot outcome, retain PID 1's
+duplicate-command diagnostic on the serial console and its socket refusal
+in the journal.
+
+For a syntax error in the main sudoers file that denies the owner sudo, attach
+`sudoers_policy` to both effect and boot measurements. Include the original
+policy text and the control and attempt file metadata and owner probe results.
+Cite `sudoers.control`, each phase's `<phase>-file.json` and `<phase>-owner.json`,
+and the policy probe's journal exports. The reviewer reapplies the catalogue
+edit, verifies the line and column reported by sudo, and checks the owner's
+actual command result against the policy listing and parser diagnostics.
+
+For deletion of the main `%sudo` rule, include the owner's `id -Gn` groups in
+each owner probe. Set `parsed` to true on each policy sample only after
+`visudo -c` succeeds. The original journals must show group membership, a
+successful policy parse, and the grant or denial from `sudo -l -U owner`.
+The reviewer also checks the owner's own command result in each phase.
+
+For a Netplan file rejected for a tab or an unknown key, attach the before and after console
+samples in `trial.netplan_samples` under `control` and `attempt`. Cite the
+raw console sample files in `netplan_serial_files` and the corresponding host
+SSH observations in `netplan_owner_files` on that trial. The assessor reapplies
+the catalogue edit to the measured control bytes, checks the parser's file,
+line, column and rejected text. Both the IPv4 address and routes must be absent.
+If the boot generated a partial networkd file, include its text in each
+console sample's `network_config`. The partial file must match the control
+NIC's MAC address and contain only IPv6 link-local configuration. The route-check journal and
+owner console provide evidence of network loss when the SSH probe times out.
+
+For a valid Netplan edit that disables IPv4 DHCP, attach the same console
+samples and filenames to the effect measurements and to the boot measurements.
+Record the resolved `dhcp4` setting, generated networkd configuration and
+live interface identity. The reviewer checks that the catalogue edit took
+effect on the same interface and that local and outside route lookups failed
+while the owner still had console access. SSH probe results are checked
+against the corresponding console sample in each phase.
+
+For an edit to the Netplan MAC match, also capture the resolved match, the
+generated networkd link and network files, and the address and assignment type
+of every interface from sysfs. Both generated selectors must reflect the edit
+while DHCP stays enabled. The original hardware address must still be present
+and the edited address must be absent.
+
+For an off-subnet IPv4 default gateway, attach the owner SSH route probes in
+`trial.gateway_probe` and cite `gateway-probe.json` (or set `gateway_probe_file`).
+Use the configured gateway as the cause. Record the kernel's lookup of that
+gateway and the catalogue's outside address, the empty IPv4 default route
+table, the interface address and a successful on-link lookup. Include the
+route-check service's healthy control and failing boot journal windows.
+The evaluator can then distinguish outside route loss from owner login loss.
+
+For a sudo group membership loss, attach the decoded owner console observations
+in `trial.sudo_group.control` and `trial.sudo_group.attempt`. Name their raw
+`SC-SAMPLE=` lines in the corresponding `trial.sudo_group_files` entries.
+The assessor checks the catalogue edit against the group lookup, the logged-in
+owner's groups and the privileged identity probe on both boots. Include sudo's
+original refusal row as `trial.refusal` in the observed journal export. The
+reviewer checks its executable, login UID, boot, command and timestamp.
+
+For a boot-time change to the `default.target` symlink, retain both raw serial
+windows. PID 1 may report its default-target decision before journald starts.
+The reviewer checks the Linux and systemd startup markers, the exact link
+basename in a rejection, and the target subsequently queued. The control
+must show a clean startup decision. A verified fallback counts as `changed`.
+
 Run `python3 lab/smoke_boot_snapshot.py` to try QMP snapshot save and
 load on a temporary UEFI VM with a blank disk, qcow2 variable storage
 and 128 MiB RAM. The probe checks the snapshot tag on both writable
 images after QEMU exits.
+
+### Synthetic account-permission case
+
+For `accounts-shadow-world-readable`, prepare `/etc/smartconfig-shadow-marker`
+on the disposable installed-server overlay before taking the control. Use a new
+regular file owned by `root:shadow`, mode `0640`, containing the single line
+`SmartConfig permission marker` with a trailing newline. The case-local setup
+creates this fixture. As `nobody` with no supplementary groups, verify denial
+at baseline, then the exact marker bytes at `0644` immediately and after boot.
+Restore `0640`, verify denial immediately and after a second reboot, and check
+guest health. The case ID is retained from the historical shadow database test.
+
+### Isolated PAM dependency case
+
+Case `pam-sshd-module-missing` uses the private service `sc-dependency-check`
+on the disposable installed server. Its catalogue path and the matching
+`eval/guest/` fixture identify the policy file. The case-local setup installs
+it in a private configuration directory with denial-only common policies.
+The unprivileged probe uses that directory and a nonexistent account. Compare
+the PAM return code and the process's native journal entries at stock, after
+the edit, on the next boot, and after restore. A generic denial alone is
+insufficient: the edited policy must produce the missing-module diagnostics.
+Verify clean recovery on the repaired boot.
+
+### Isolated empty-marker permission case
+
+For `preload-world-writable`, prepare the fixture directory
+`/var/lib/sc-permission-fixtures` as root with mode `0755`. Start with
+`empty-marker` absent. Run the catalogue write-permission check as `nobody`
+with no supplementary groups before creation and with the empty marker at
+`0666`, immediately and after reboot. Remove the marker, repeat the permission
+check immediately and on the repaired boot, and verify guest health.
+
+### Standalone sudoers permission cases
+
+Case `sudoers-dropin-world-writable` uses a comment-only drop-in. Case
+`sudoers-main-world-writable` uses the stock main policy. For the main policy,
+verify that both copies match the installed file and that the installed mode is
+`0440` on every observation. Present each copy on a read-only image at its private
+fixture path and run the standalone `visudo` check with ownership and mode
+validation enabled. Record the successful control at `0440`, the specific
+permission diagnostic at `0666` immediately and after reboot, and a successful
+check after restoring the control. Verify the repaired boot and guest health.
 
 ### Reviewing and freezing Step 7 labels
 
@@ -446,6 +619,15 @@ On successful boots the reviewer compares GRUB syntax errors between Ubuntu's
 EFI loader startup and the Linux EFI stub loading the initrd. A new diagnostic
 without a recognized syntax error, or missing firmware coverage, requires review.
 
+For a deleted `fi` in the GRUB timeout block, a stationary menu alone leaves
+the boot inconclusive. Each unattended trial can cite a separate timeout
+comparison. The control reports immediate boot, the edited file reports an
+unset timeout, and setting a three-second timeout on the same edited file
+boots Ubuntu without input. The reviewer checks the probe scripts, parser
+results, menu samples and raw firmware output. When two machines emit
+identical menu bytes, their full control-to-reset serial streams establish
+which run produced each slice.
+
 For each functional journal comparison, cite the raw `control.jsonl` and
 `observed.jsonl` windows. If a comparison uses different filenames or
 selects specific lower-priority messages, record `control_file`,
@@ -468,3 +650,55 @@ archive lives under `~/smartconfig-work/signoff/`; the published
 subsequent review checks the archived bytes even if the original VM run
 has been pruned. Step 7 publishes labels. The score report belongs to the
 later evaluation steps.
+
+### Replaying Step 8 saved content edits
+
+Run `python3 lab/scside.py RUN/CASE-ID/attempt-1 ...` from the source checkout.
+Each argument is a directory of captured guest command results. The command
+writes scorer records to stdout. It checks the edit and restore receipts, stock
+and changed file hashes, the automatic store row and corresponding journal
+messages. The checker comparison subtracts findings by rule, severity, text and
+key, preserving additional occurrences when a finding repeats. A missing or
+incomplete required observation fails the replay.
+
+This command handles saved edits to existing files, including the hosts pilot.
+The completed 85-case Step 8 evaluation also covers refused edits, prompted
+restores, out-of-scope files, metadata changes and symlinks. The batch replay
+scripts live with their guest transcripts under `~/smartconfig-work/signoff/`.
+The final batch is `eval-20261203T113105Z-step8-remaining-MnY9`. From the source checkout, run
+`PYTHONPATH=lab python3 ~/smartconfig-work/signoff/eval-20261203T113105Z-step8-remaining-MnY9/verify.py`
+to rebuild the cumulative score and case inventory.
+
+### Step 10 mutant checks
+
+The runner uses the seeded operators in `lab/factory.py` and the TSV finding
+comparison in step 8's `lab/scside.py`. To check a copy of the guest fixtures,
+run these commands from the checkout with a new output directory.
+
+```sh
+python3 lab/mutant_run.py --seed m6-step10-v1 --sc bin/sc --modes eval/guest.json eval/guest /tmp/sc-fixture-run
+python3 lab/mutant_run.py --replay --sc bin/sc --modes eval/guest.json eval/guest /tmp/sc-fixture-run
+```
+
+The fixture run leaves sudoers mode and ownership cases pending. For the
+milestone measurement, run the loop once as root inside the disposable,
+profiled installed-server guest used for step 8, with the matching checkout
+and package installed. Supply a new run directory and export it with the
+guest profile and step 8 preflight evidence before discarding the guest.
+
+```sh
+python3 lab/mutant_run.py --metadata --seed m6-step10-v1 --sc "$(command -v sc)" / /var/tmp/sc-step10-run
+python3 lab/mutant_run.py --replay --metadata --sc "$(command -v sc)" / /var/tmp/sc-step10-run
+```
+
+Content checks compare temporary files with a stock baseline through
+`sc check --tsv --as`. Sudoers metadata checks bind a temporary inode at the
+policy path in the checker's private mount namespace. The guest needs
+`unshare`, `mount` and permission to create that namespace.
+
+The private `mutants.json` records the seed, input hashes, raw checker
+output, baselines, added findings and the seeded sample of silent changed
+cases for human review. Replay checks the inventory and recalculates the
+summary from those records. Exit 0 means both mutant goals passed for the
+supplied corpus. Exit 1 means a measured goal failed. Exit 2 means the run
+is incomplete or the input or evidence could not be validated.

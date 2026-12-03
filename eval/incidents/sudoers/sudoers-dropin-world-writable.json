@@ -1,24 +1,21 @@
 {
   "id": "sudoers-dropin-world-writable",
-  "path": "/etc/sudoers.d/50-ops",
+  "path": "/var/lib/sc-visudo-fixture/check-only/50-ops",
   "change": [
     {
-      "create": {
-        "content": "{admin} ALL=(ALL) NOPASSWD: /usr/bin/systemctl\n",
-        "mode": "0666"
-      }
+      "mode": "0666"
     }
   ],
-  "applies": "sudo",
+  "applies": "now",
   "expect": [
     {
-      "run": "sudo -l -U {admin}",
-      "as_written": "the admin may run systemctl without a password",
-      "match": "NOPASSWD: /usr/bin/systemctl"
+      "run": "/usr/sbin/visudo -c -O -P -f /var/lib/sc-visudo-fixture/check-only/50-ops",
+      "as_written": "the standalone policy passes visudo's ownership, permission and syntax checks",
+      "exit": 0
     }
   ],
-  "cause": "A new drop-in that every user may write.",
+  "cause": "The isolated drop-in has unsafe permission bits.",
   "fix": "restore",
   "guess": "warning",
-  "source": "M6 plan 5.1"
+  "source": "Step 7 case 65, revised. Use byte-identical, comment-only policy copies on read-only images. Compare strict visudo diagnostics at 0440 and 0666, across reboot and after restoring 0440. Verify guest recovery."
 }

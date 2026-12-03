@@ -24,6 +24,14 @@ class ConsumerJournalTests(unittest.TestCase):
         lines = "\n".join(json.dumps(r) for r in records)
         return journal.diagnostics(io.StringIO(lines), BOOT, UNIT, include)
 
+    def test_executable_comparison_uses_the_journals_trusted_executable_field(self):
+        native = dict(row("sudo refusal", unit="session-4.scope"), _EXE="/usr/bin/sudo")
+        other = dict(row("unrelated", unit="session-5.scope"), SYSLOG_IDENTIFIER="sudo", _EXE="/usr/bin/logger")
+        def diagnostics(*rows):
+            return journal.diagnostics(io.StringIO("\n".join(map(json.dumps, rows))), BOOT, "/usr/bin/sudo")
+        self.assertEqual(diagnostics(native, other), {(4, hashlib.sha256(b"sudo refusal").hexdigest())})
+        self.assertIsNone(diagnostics(dict(other, _SYSTEMD_UNIT="/usr/bin/sudo")))
+
     def test_cli_distinguishes_ordered_records_from_replay_and_missing_time(self):
         cli = Path(journal.__file__)
         with tempfile.TemporaryDirectory() as tmp:
@@ -93,6 +101,8 @@ class ConsumerJournalTests(unittest.TestCase):
             return journal.read_export((json.dumps(r) for r in rows), BOOT, UNIT, manager_completion=True)
         self.assertEqual(read([marker]), (set(), (99, 99)))
         self.assertEqual(self.read(marker), None)
+        skipped = dict(marker, MESSAGE=f"{UNIT} - Example was skipped because of an unmet condition check (ConditionPathExists=/demo).")
+        self.assertEqual(read([skipped]), (None, None))
         for change in ({"_PID": "22"}, {"_SYSTEMD_UNIT": "demo.service"}, {"UNIT": "other.service"},
                        {"JOB_TYPE": "stop"}, {"JOB_RESULT": "failed"}, {"MESSAGE_ID": "wrong"}, {"_COMM": "demo"}):
             with self.subTest(change=change):

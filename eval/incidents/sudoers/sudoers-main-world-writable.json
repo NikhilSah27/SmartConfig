@@ -1,14 +1,21 @@
 {
   "id": "sudoers-main-world-writable",
-  "path": "/etc/sudoers",
+  "path": "/var/lib/sc-visudo-fixture/check-only/sudoers",
   "change": [
     {
       "mode": "0666"
     }
   ],
-  "applies": "sudo",
-  "cause": "/etc/sudoers made writable by every user.",
+  "applies": "now",
+  "cause": "The isolated copy of the main sudoers policy has unsafe permission bits.",
   "fix": "restore",
   "guess": "blocker",
-  "source": "M6 plan 5.1"
+  "source": "Step 7 case 66, revised. Compare immutable copies of the installed main policy at 0440 and 0666. Verify the permission diagnostic immediately and after reboot, restore the control and verify healthy recovery.",
+  "expect": [
+    {
+      "run": "/usr/sbin/visudo -c -O -P -f /var/lib/sc-visudo-fixture/check-only/sudoers",
+      "as_written": "the standalone main policy passes visudo's ownership, permission and syntax checks",
+      "exit": 0
+    }
+  ]
 }

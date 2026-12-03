@@ -68,6 +68,16 @@ class TestScore(unittest.TestCase):
     def setUp(self):
         self.s = score.score(INCS, labels(), RESULTS)
 
+    def test_restore_refusal_is_distinct_from_post_restore_health(self):
+        observations = {"restore": {"outcome": "refused", "asked": False}}
+        measured = score.score(INCS, labels(), [{"id": "a", "surfaces": observations}])
+        self.assertEqual(measured["restore"], {"n": 1, "healthy": 0, "asked": [],
+                                                "unhealthy": [], "refused": ["a"]})
+        self.assertIn("refused to write the stock version for a", score.report(measured))
+        for invalid in ({"outcome": "refused", "healthy": True}, {"outcome": "other"}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                score.score(INCS, labels(), [{"id": "a", "surfaces": {"restore": invalid}}])
+
     def test_highest(self):
         self.assertEqual(score.highest([f("warning"), f("blocker"), f("error")]), "blocker")
         self.assertEqual(score.highest([]), "none")

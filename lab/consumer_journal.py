@@ -8,17 +8,21 @@ import sys
 import uuid
 
 
-def manager_finished(row, unit):
-    # SD_MESSAGE_UNIT_STARTED from PID 1 confirms a completed start job, including
-    # a oneshot that ran quietly. Its message is metadata, never a service warning.
+def manager_start_job(row, unit):
+    # PID 1 uses the same start job fields for a started unit and a condition skip.
     return (row.get("_PID") == "1" and row.get("_COMM") == "systemd" and row.get("_SYSTEMD_UNIT") == "init.scope"
             and row.get("UNIT") == unit and row.get("JOB_TYPE") == "start" and row.get("JOB_RESULT") == "done"
             and row.get("MESSAGE_ID") == "39f53479d3a045ac8e11786248231fbf")
 
 
+def manager_finished(row, unit):
+    return manager_start_job(row, unit) and "was skipped because of an unmet condition check" not in str(row.get("MESSAGE", ""))
+
+
 def read_export(stream, boot, unit, include=None, *, manager_completion=False):
     """Read service fingerprints and their monotonic time bounds in one pass."""
     expected = uuid.UUID(boot).hex
+    field = "_EXE" if unit.startswith("/") else "_SYSTEMD_UNIT"
     seen_unit = False
     found = set()
     first = last = None
@@ -28,7 +32,7 @@ def read_export(stream, boot, unit, include=None, *, manager_completion=False):
         if not isinstance(row, dict) or row.get("_BOOT_ID") != expected:
             raise ValueError("journal row is missing its expected boot ID")
         completion = manager_completion and manager_finished(row, unit)
-        if row.get("_SYSTEMD_UNIT") != unit and not completion:
+        if row.get(field) != unit and not completion:
             continue
         seen_unit = True
         stamp = row.get("__MONOTONIC_TIMESTAMP")
@@ -73,7 +77,7 @@ def compare(control, observed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("unit")
+    parser.add_argument("unit", help="systemd unit name or absolute executable path")
     parser.add_argument("control", type=Path)
     parser.add_argument("observed", type=Path)
     parser.add_argument("--control-boot", required=True)

@@ -16,11 +16,13 @@ What the sc-side run gives, one record per incident:
 
   FINDING: {"rule": "fstab-source-missing", "severity": "blocker",
             "line": 4}; "line" is null for a finding with none.
-  decision: "saved", "refused" (an added blocker or error, at end of
-            input) or "unchanged".
+  decision: "saved", "refused" (a write guard, or an added blocker or
+            error at end of input) or "unchanged".
   A surface the incident is not scored on (incidents.surfaces) is left
   out. Optional surface_context holds the observed in_scope, dir_exists
   and edit_mode inputs to incidents.surfaces when they differ from its defaults.
+  A measured write refusal uses {"outcome": "refused", "asked": false}.
+  Post-restore health applies only when the stock version was written.
   "asked": sc restore asked before it wrote (and the harness then
   restored with --force).
 
@@ -150,14 +152,20 @@ def score(incs, labels, results, *, guest=None):
         if len(set(got.values())) > 1:
             s["disagree"].append({"id": i, "highest": dict(sorted(got.items()))})
         if "restore" in surf:
-            if type(surf["restore"].get("healthy")) is not bool:
-                raise ValueError(f"invalid restore health for {i}")
+            observation = surf["restore"]
             restore["n"] += 1
-            restore["healthy"] += surf["restore"]["healthy"]
-            if surf["restore"].get("asked"):
-                restore["asked"].append(i)
-            if not surf["restore"]["healthy"]:
-                restore["unhealthy"].append(i)
+            if observation.get("outcome") == "refused":
+                if "healthy" in observation or observation.get("asked") is not False:
+                    raise ValueError(f"invalid restore refusal for {i}")
+                restore.setdefault("refused", []).append(i)
+            else:
+                if "outcome" in observation or type(observation.get("healthy")) is not bool:
+                    raise ValueError(f"invalid restore health for {i}")
+                restore["healthy"] += observation["healthy"]
+                if observation.get("asked"):
+                    restore["asked"].append(i)
+                if not observation["healthy"]:
+                    restore["unhealthy"].append(i)
     # Goal 4: no harmless incident gets an added finding at error or blocker.
     controls = sum(bool(inc.get("harmless")) for inc in incs)
     if any(fa["error"] or fa["blocker"] for fa in s["false_alarms"].values()):
@@ -234,6 +242,8 @@ def report(s):
             for d in s["disagree"]] or ["None."]
     r = s["restore"]
     out += ["", "## Restore", "", "%s restores left a healthy guest." % _pct(r["healthy"], r["n"])]
+    if r.get("refused"):
+        out.append("sc restore refused to write the stock version for %s." % ", ".join(r["refused"]))
     if r["unhealthy"]:
         out.append("Not healthy after the restore: %s." % ", ".join(r["unhealthy"]))
     if r["asked"]:
