@@ -38,7 +38,8 @@ Correct the spelling. If the option is real, save anyway.`},
 		Rule{"fstab-tmpfs-size", Blocker, `tmpfs rejects the size option on this line. Use a byte count, a size such
 as 64M, or a percentage such as 25%. A required mount can stop boot.`},
 		Rule{"fstab-bind-type", Blocker, `One end of this bind mount is a directory and the other is a file.
-Use two directories or two non-directory paths. A required mount can stop boot.`},
+Use two directories or two non-directory paths. If this mount is required,
+the failure can stop boot.`},
 		Rule{"fstab-fields", Error, `The line has fewer than three fields, or a dump or pass field that is
 not a number. mount and systemd ignore such a line, so the filesystem
 is not mounted.
