@@ -147,8 +147,8 @@ def mixed_mount_evidence(serial, screens, cause):
         hit = prompt.search(early)
         if hit:
             early = early[:hit.start()]
-    mount = next((m for m in boot_assess.MOUNT_FAILURE.finditer(early)
-                  if boot_assess.names_cause(m[1], cause)), None)
+    unit = cause[1:] + ".mount"
+    mount = next((m for m in boot_assess.MOUNT_FAILURE.finditer(early) if m[1] == f"{unit} - {cause}."), None)
     local = boot_assess.LOCAL_FS.search(early, mount.end()) if mount else None
     if not local or not EMERGENCY_TARGET.search(early, local.end()):
         return None

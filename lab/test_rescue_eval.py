@@ -143,7 +143,8 @@ class RescueEvaluationTest(unittest.TestCase):
         partial = [("vga.bin", [report, "Give"])]
         self.assertIsNotNone(rescue_eval.mixed_mount_evidence(serial + "\n" + "\n".join(prompt), partial, "/data"))
         for text, frames in (
-                (serial.replace("/data.", "/other."), [screen]), (serial.replace(local, ""), [screen]),
+                (serial.replace("/data.", "/other."), [screen]), (serial.replace("/data.", "/data/sub."), [screen]),
+                (serial.replace(local, ""), [screen]),
                 (serial.replace(emerg, ""), [screen]), (serial.replace(kernel, ""), [screen]),
                 (serial + "\n" + kernel, [screen]), (serial.replace(mount, "sclab login: \n" + mount), [screen]),
                 (serial.replace(mount, "(initramfs) \n" + mount), [screen]),
