@@ -851,7 +851,14 @@ step alone took 16 hours and about ten runs.
 - S3: `make eval` on the tag candidate:
   - no added false alarm at error or blocker;
   - goal 5 holds;
-  - every restore leaves a healthy guest;
+  - every applicable restore leaves a healthy guest. For case #50, the
+    owner-approved amendment of 2026-12-03 requires two observations on
+    the same installed package. The privileged restore must refuse the
+    user-owned ancestor and preserve the changed bytes, UID, GID and mode.
+    A second restore under root-owned ancestors must recover the original
+    bytes, UID, GID and mode. Both checks require healthy guest controls.
+    Keep the original case outcome in the catalogue totals and publish the
+    paired observation alongside them. All other restore criteria still apply;
   - frozen into `eval/`.
 - S4: the rescue check for each distinct path, in both modes. Expected
   failures are known limits.

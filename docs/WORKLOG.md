@@ -7,6 +7,8 @@ after every step. For the full history, decisions and recovery guide see
 ## Now
 
 **Where things stand (2026-12-03):**
+
+- **M6 is complete.** All 17 steps closed on `c2a1f81` (local tag `m6`). The release replay verified 85 cases, 1,064 generated inputs, the paired #50 restore and all ten firmware outcomes. The private evidence is under `signoff/m6-release-c2a1f81/`. [Release evaluation](../eval/M6_RELEASE.md)
 - **M1 to M5 are done and tagged.** M5's tag `m5` is on `8f91158`.
 - **This VM runs the package,** `smartconfig` `0.5.99+git75…9f017ab`
   (the round's build). Its scd runs from `/usr/lib/systemd/system`,
@@ -42,12 +44,12 @@ after every step. For the full history, decisions and recovery guide see
   ([reviews/2026-10-16-m5-followups-chunk-l.md](reviews/2026-10-16-m5-followups-chunk-l.md);
   L1 high, all six fixed). **All nine steps of the round are built and
   reviewed.** The handoff, now history: `~/smartconfig-work/M5FU-RESUME.md`.
-- **M6 is under way.** All 13 initial commits are on main. Step 2 adds
+- **Earlier M6 checkpoints.** All 13 initial commits are on main. Step 2 adds
   `sc check --tsv` for the evaluation runner. Step 4 adds authenticated guest setup and
   read-only boot evidence. Step 5 is complete. The owner accepted the
   access-loss transcripts and harmless exposure fixture alongside the live
   UEFI service tests. Step 6 passed the archived boot replays, QMP snapshot
-  experiment and authenticated reboot check. Steps 0–11 and the step 13 baseline report are complete.
+  experiment and authenticated reboot check. At the step 15 checkpoint, 16 of 17 steps were complete (0–15).
   Step 7 froze 85 reviewed labels, including all 15 designated harmless controls.
   The frozen set passed archive replay and met every consumer coverage minimum.
   All 83 original IDs have reviewed current definitions. Six use revised criteria
@@ -63,16 +65,53 @@ after every step. For the full history, decisions and recovery guide see
   BIOS (11m14s). Both authenticated, restored stock and verified healthy boots
   on the same package. The independent boot ledger resolved the BIOS report
   timing difference, and the corrected check also passed on the original UEFI
-  evidence. Four of five step 12 UEFI paths have verdicts. The missing
+  evidence. Step 12 measured all five UEFI paths. The missing
   data-device path recovered. The separate boot-mount failure and both
-  root-UUID paths failed at the automatic menu. The damaged-menu path
-  stopped during setup and has no verdict. The [step 13 baseline](../eval/REPORT.md)
+  root-UUID paths failed at the automatic menu. The damaged-menu case reached
+  rescue and listed the changed GRUB file but gave no stock restore instructions.
+  The [step 13 baseline](../eval/REPORT.md)
   reproduced byte for byte from the 85 catalogue cases and 1,064
   generated cases measured on the pre-triage package. A review identified 23 distinct misses and 17 severity mismatches.
   Two new checker rules cover the two GRUB root UUID cases and the single-uplink
-  Netplan MAC typo. Both have regression tests. Candidate guest measurements
-  and the release tag are pending.
-  See the [frozen labels](../eval/labels.json) and [change and test log](CHANGE_AND_TEST_LOG.md).
+  Netplan MAC typo. On a clean evaluation revision (`19a653b`), all three
+  changes produced blockers across edit, watcher and check. All 42 supported
+  catalogue cases have verified candidate measurements, including one case
+  retried on a fresh guest. Six designated controls stayed clean. The watcher
+  recorded all 42 changes and all 42 restores recovered stock and passed guest
+  health checks. Two supplemental private sysctl cases also replayed on the same
+  package and frozen labels. That brought the first candidate to 44 of 85 before the root suite caught a snapshot defect.
+  Candidate `19a653b` passed the S1 packaged tests in UEFI and BIOS. S1 failed
+  on the root Go suite when a changed symlink target was reported stable.
+  After the fix, clean revision `895617d` passed S1, including all nine Go packages
+  as root and packaged recovery in UEFI and BIOS. S2 passed on the same clean
+  revision. All 85 frozen labels verified and a fresh UEFI guest completed two
+  healthy boots. Step 14 replayed the standard runner and supplemental captures
+  on the corrected revision for all 85 frozen cases. The editor refused 35 of 55
+  eligible adverse edits, up from 32 on the baseline. The watcher recorded all 80
+  in-scope changes and 81 of 82 restores recovered stock with a healthy guest. All three
+  targeted edits were refused. All 15
+  designated controls were clean. The 1,064 generated checks also replayed,
+  with zero added findings across all 331 neutral inputs. All 23 baseline
+  misses have dispositions. The owner accepted the remaining severity
+  disagreements and the two proposed SSH and sudo rules as M6 limits.
+  The final eight ran at their configured paths in a private view on an installed
+  guest. Six edits were refused, eight changes recorded and eight restores verified.
+  In the original ten S4 combinations, one passed, five failed and four were inconclusive.
+  Step 15 is complete. Three reviewers verified the catalogue and factory,
+  the rescue verdicts, and the implementation against the release instructions.
+  Review corrected factory receipt verification, the catch-rate and line
+  agreement tables, and the paths needed to reproduce the results. Step 16 was open at that checkpoint. [Final review](reviews/2026-12-03-m6.md#step-15-final-review)
+  **Case #50 passed the amended S3 criterion on `895617d`.** The installed
+  package refused the user-owned destination, preserved the changed fixture
+  and restored stock bytes and metadata on the root-owned companion. SSH,
+  sudo and services were healthy. The original S3 verdict was FAIL.
+  The original S4 run had five failed and four inconclusive combinations.
+  A new package from `c2a1f81` exposes GRUB's menu on early boot failure
+  and adds stock restore guidance. **S4 is complete on this package.** Eight
+  scenarios restored stock and booted healthy. Both firmware modes confirmed
+  the expected shared-root limitation. The BIOS syntax retry used host observer
+  `a31b39f`. Case #50 also passed its paired check on this package. The earlier revision supplied the S1–S3 evidence then available. [S4 verification](CHANGE_AND_TEST_LOG.md#packaged-s4-rescue-repairs) [Restore sign-off addendum](CHANGE_AND_TEST_LOG.md#case-50-restore-sign-off-amendment)
+  [Candidate results](../eval/CANDIDATE.md) · [Release review](reviews/2026-12-03-m6.md) · [Change and test log](CHANGE_AND_TEST_LOG.md)
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
   an exception to the one-binary and dependency rules.
@@ -102,7 +141,7 @@ plan, roadmap and overview doc and the M6 draft. The write-up is
   MILESTONES: LVM/LUKS, applied markers, ACLs, extra roots, the user
   scope file, restores into user-owned directories, and the smaller
   items.
-- [ ] Two severities the review questions:
+- [x] The M6 review recorded the following severity questions. The owner accepted the measured limits on 3 December 2026. [Review dispositions](reviews/2026-12-03-m6.md)
   - `grub-default-syntax` is a blocker, but a broken `/etc/default/grub`
     makes `update-grub` fail and keep the old menu. The danger comes
     later, when a kernel is removed.

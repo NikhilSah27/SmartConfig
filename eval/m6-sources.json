@@ -1,0 +1,257 @@
+{
+  "accounts-admin-home-typo": [
+    "m6-release-c2a1f81/supplemental/final-eight/installed-9ymzb834"
+  ],
+  "accounts-admin-out-of-sudo": [
+    "m6-release-c2a1f81/supplemental/final-eight/installed-9ymzb834"
+  ],
+  "accounts-new-group": [
+    "m6-release-c2a1f81/supplemental/benign-controls/installed-iuzumqso"
+  ],
+  "accounts-passwd-field-missing": [
+    "m6-release-c2a1f81/supplemental/final-eight/installed-9ymzb834"
+  ],
+  "accounts-root-shell-missing": [
+    "m6-release-c2a1f81/supplemental/final-eight/installed-9ymzb834"
+  ],
+  "accounts-shadow-world-readable": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "flags-nologin": [
+    "m6-release-c2a1f81/supplemental/presence-controls/installed-m7weby6l"
+  ],
+  "flags-nologin-txt": [
+    "m6-release-c2a1f81/supplemental/supplement/file-creations/installed-kt_6idib"
+  ],
+  "flags-sshd-not-to-be-run": [
+    "m6-release-c2a1f81/supplemental/presence-controls/installed-m7weby6l"
+  ],
+  "fstab-automount-missing-disk": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "fstab-bind-source-missing": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "fstab-crlf": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "fstab-few-fields": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "fstab-label-nofail": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "fstab-label-not-attached": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "fstab-nfs-no-client": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "fstab-noatime": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "fstab-option-typo-root": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "fstab-swapfile-missing": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "fstab-tmpfs": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "fstab-uuid-one-char": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "fstab-wrong-type": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "grub-cfg-fi-deleted": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "grub-cfg-root-wrong": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "grub-cmdline-init-missing": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "grub-cmdline-root-wrong": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "grub-custom-cfg-unclosed": [
+    "m6-release-c2a1f81/supplemental/grub-custom/installed-oaa071f5"
+  ],
+  "grub-default-kernel-missing": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "grub-default-spaces-around-eq": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "grub-default-unclosed-quote": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "grub-default-unquoted-space": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "grub-disable-os-prober": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "grub-grubd-unclosed-quote": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "hosts-commented-loopback-alias": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "hosts-gateway-name": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "hosts-invalid-ipv6-literal": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "hosts-no-localhost": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "hosts-own-name-wrong-address": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "netplan-dhcp-off": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "netplan-gateway-off-subnet": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "netplan-key-typo": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "netplan-mac-typo": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "netplan-nameserver": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "netplan-tab-indent": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "nsswitch-group-typo": [
+    "m6-release-c2a1f81/supplemental/final-eight/installed-9ymzb834"
+  ],
+  "nsswitch-passwd-no-files": [
+    "m6-release-c2a1f81/supplemental/final-eight/installed-9ymzb834"
+  ],
+  "nsswitch-sudoers-files": [
+    "m6-release-c2a1f81/supplemental/benign-controls/installed-iuzumqso"
+  ],
+  "pam-mkhomedir": [
+    "m6-release-c2a1f81/supplemental/benign-controls/installed-iuzumqso"
+  ],
+  "pam-module-typo": [
+    "m6-release-c2a1f81/supplemental/final-eight/installed-9ymzb834"
+  ],
+  "pam-sshd-module-missing": [
+    "m6-release-c2a1f81/supplemental/supplement/installed-34k99vdj"
+  ],
+  "preload-empty": [
+    "m6-release-c2a1f81/supplemental/benign-controls/installed-iuzumqso"
+  ],
+  "preload-missing-lib": [
+    "m6-release-c2a1f81/supplemental/final-eight/installed-9ymzb834"
+  ],
+  "preload-world-writable": [
+    "m6-release-c2a1f81/supplemental/supplement/installed-34k99vdj"
+  ],
+  "sshd-allowusers-nobody": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "sshd-client-alive": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "sshd-dropin-keyword-typo": [
+    "m6-release-c2a1f81/supplemental/static-dropins/installed-9yovdsec"
+  ],
+  "sshd-keyword-typo": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "sshd-listen-foreign": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "sshd-match-swallows-global": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "sshd-match-then-global": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "sshd-permitrootlogin-yess": [
+    "m6-release-c2a1f81/catalogue/eval-candidate-c2a1f81a3886-l_xkgzdd"
+  ],
+  "sudoers-dropin-dot-name": [
+    "m6-release-c2a1f81/supplemental/sudoers-static/installed-33_nc01v"
+  ],
+  "sudoers-dropin-mode-only": [
+    "m6-release-c2a1f81/supplemental/sudoers-static/installed-33_nc01v"
+  ],
+  "sudoers-dropin-syntax": [
+    "m6-release-c2a1f81/supplemental/sudoers-static/installed-33_nc01v"
+  ],
+  "sudoers-dropin-world-writable": [
+    "m6-release-c2a1f81/supplemental/supplement/installed-34k99vdj"
+  ],
+  "sudoers-main-world-writable": [
+    "m6-release-c2a1f81/supplemental/supplement/installed-34k99vdj"
+  ],
+  "sudoers-missing-all": [
+    "m6-release-c2a1f81/supplemental/sudoers-static/installed-33_nc01v"
+  ],
+  "sudoers-no-includedir": [
+    "m6-release-c2a1f81/supplemental/sudoers-static/installed-33_nc01v"
+  ],
+  "sudoers-no-sudo-rule": [
+    "m6-release-c2a1f81/supplemental/sudoers-static/installed-33_nc01v"
+  ],
+  "sudoers-timestamp-timeout": [
+    "m6-release-c2a1f81/supplemental/benign-controls/installed-iuzumqso"
+  ],
+  "sudoers-unclosed-paren": [
+    "m6-release-c2a1f81/supplemental/sudoers-static/installed-33_nc01v"
+  ],
+  "sysctl-file-max-typo": [
+    "m6-release-c2a1f81/supplemental/tuning-files/installed-52uk8vgh"
+  ],
+  "sysctl-inline-comment": [
+    "m6-release-c2a1f81/supplemental/tuning-files/installed-52uk8vgh"
+  ],
+  "sysctl-key-typo": [
+    "m6-release-c2a1f81/supplemental/sysctl-supplement/installed-ccoz8rhj"
+  ],
+  "sysctl-swappiness": [
+    "m6-release-c2a1f81/supplemental/sysctl-supplement/installed-ccoz8rhj"
+  ],
+  "udev-key-typo": [
+    "m6-release-c2a1f81/supplemental/tuning-files/installed-52uk8vgh"
+  ],
+  "udev-match-not-assign": [
+    "m6-release-c2a1f81/supplemental/tuning-files/installed-52uk8vgh"
+  ],
+  "udev-usb-stick": [
+    "m6-release-c2a1f81/supplemental/udev-control/installed-k_l3w_pu"
+  ],
+  "units-bad-section": [
+    "m6-release-c2a1f81/supplemental/supplement/file-creations/installed-kt_6idib"
+  ],
+  "units-default-target-missing": [
+    "m6-release-c2a1f81/supplemental/link-files/installed-u75kuewi"
+  ],
+  "units-dropin-key-typo": [
+    "m6-release-c2a1f81/supplemental/static-dropins/installed-9yovdsec"
+  ],
+  "units-dropin-restart-sec": [
+    "m6-release-c2a1f81/supplemental/supplement/file-creations/installed-kt_6idib"
+  ],
+  "units-exec-missing": [
+    "m6-release-c2a1f81/supplemental/supplement/file-creations/installed-kt_6idib"
+  ],
+  "units-getty-masked": [
+    "m6-release-c2a1f81/supplemental/link-files/installed-u75kuewi"
+  ],
+  "units-ssh-dropin-double-exec": [
+    "m6-release-c2a1f81/supplemental/static-dropins/installed-9yovdsec"
+  ]
+}

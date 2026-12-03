@@ -1,5 +1,7 @@
 # Evaluate SmartConfig
 
+[M6 release evaluation](M6_RELEASE.md) · [Earlier candidate](CANDIDATE.md) · [Pre-triage baseline](REPORT.md)
+
 The M6 catalogue measures what happens when a single configuration change takes
 effect on an Ubuntu 24.04 server. The guest's configuration, consumer output,
 boot observations and recovery determine its label. A separate run applies the
@@ -60,12 +62,95 @@ make eval EVAL_ARGS="--case grub-cfg-root-wrong --case grub-cmdline-root-wrong -
 ```
 
 The target builds the Debian package and measures it in a fresh UEFI guest.
-The runner checks the revision again after collection. It prints the path
+The observer exercises the package commands on private file views and checks
+guest health before and after each case. The frozen label supplies the
+consumer outcome. The runner checks the revision again after collection. It prints the path
 to `summary.json`. For this three-case run, `PARTIAL` with
 `requested_complete: true` exits zero and records measurements for all three.
-Read `score.json` for their findings. The full catalogue verdict stays open
-while cases lack measurements. Without `--case`, the runner requests all
+Read `results.json` for rule IDs, severities and changed lines on each
+measured surface. `score.json` gives aggregate counts. Complete coverage is required for a pass. A measured restore failure or a
+disqualifying finding on a designated harmless control can establish a failure
+while other cases are still pending. Without `--case`, the runner requests all
 42 currently supported cases out of 85 and exits nonzero for `PARTIAL`.
+Check `requested_unmeasured` for requested cases that need another attempt.
+An empty list means all requested cases have records.
+
+Revision `19a653b` measured those 42 cases, including one successful retry.
+Two supplemental sysctl file-creation cases on the same package brought its
+total to 44. The standard runner does not accept those two IDs. Revision
+`895617d` passed S1 on its own package and S2 with two healthy control boots.
+The combined evaluation replays the standard and supplemental captures,
+deduplicates case IDs, and pairs each measured case with its frozen baseline.
+The standard runner covers 42 distinct cases and supplemental runs supply
+43 additional IDs.
+All 15 harmless controls stayed clean. The confirmed restore refusal in
+case #50 failed the original S3 criterion. The combined replay covers all 85 cases, including native-path editor, watcher,
+checker and restore measurements for the final eight. The candidate report lists
+the outcomes and identifies the evidence archive. [Candidate report](CANDIDATE.md)
+
+The later review runner at `b98dba4` records the verified case IDs and the
+final revision check when collection is interrupted. Its verdict stays
+`INCONCLUSIVE`. The runner shipped at `895617d` can leave per-case files
+after an interruption and does not include those checkpoint fields in its
+summary. A complete capture of a refused restore requires both the ownership
+diagnostic and evidence that the package left the file as it found it.
+
+## Verify the amended case #50 criterion
+
+The paired check installs the candidate package on a fresh UEFI lab guest.
+It snapshots and changes two private copies of the frozen PAM fixture.
+In the user-owned home it checks the exact refusal and file state.
+Under root-owned ancestors it checks the package's restore receipt, the
+original bytes, UID, GID and mode 0600. Independent SSH, sudo and service
+probes verify guest health on the same boot. Run from the source tree with
+a built candidate checkout and its Debian package.
+
+```sh
+python3 -B lab/restore_pair.py --source "$candidate" --deb "$deb" --output "$new_directory"
+python3 -B lab/restore_pair.py --source "$candidate" --deb "$deb" --output "$new_directory" --replay
+```
+
+For `895617d`, the dated addendum combines this check with the original
+85-case comparison and the generated checks. The original comparison still
+reports 81 successful catalogue restores in 82 attempts. The companion is
+scored separately. [Acceptance criteria](../docs/M6_PLAN.md#11-acceptance-and-sign-off) · [Run record](../docs/CHANGE_AND_TEST_LOG.md#case-50-restore-sign-off-amendment)
+
+## Replay the corrected candidate comparison
+
+The local branch `m6-eval-895617d` identifies the tested code. Its clean
+build checkout, Debian package, executable and frozen labels are under
+`~/smartconfig-work/signoff/m6-root-correction-DQQPEQUD/source/` in
+`dist/`, `bin/sc` and `eval/labels.json`. The local review branch
+`m6-evaluation-review` at `4aeff4e` contains the later observer changes.
+The final candidate report and release review are in the canonical working
+checkout under `eval/CANDIDATE.md` and `docs/reviews/2026-12-03-m6.md`.
+
+Keep the sign-off directories in their original relative layout. The replay
+scripts and most candidate captures are in `signoff/m6-final-895617d/`.
+They also read earlier candidate captures under `signoff/m6-s2-895617d/`,
+the pre-triage incident and generated-input archives, and the reviewed UEFI
+observer under `signoff/step12-uefi-menu-replay-mrpBSuIM/`. The per-case
+map at `m6-final-895617d/combined/source-per-case.json` lists capture paths
+relative to `signoff/`. Rescue replay reads the corresponding private run
+directories under `~/.cache/smartconfig-lab/runs/`.
+
+From `~/smartconfig-work`, replay the recorded observations and compare the
+regenerated page to the copy in the source checkout.
+
+```sh
+python3 -B signoff/m6-final-895617d/rescue/matrix.py replay both
+python3 -B signoff/m6-final-895617d/factory/run_factory.py --verify signoff/m6-final-895617d/factory/installed-qcboah3x
+python3 -B signoff/m6-final-895617d/update-report.py
+cmp signoff/m6-final-895617d/candidate-report.md ~/code/smartconfig/eval/CANDIDATE.md
+```
+
+The rescue replay checks the original private run directories named in the
+receipts. Its process exit describes whether it verified the requested
+evidence. Each row reports the product result. The factory verifier recomputes
+its receipt from the raw stock and generated-input checks. The catalogue replay checks
+the package and label hashes, verifies each installed capture, deduplicates
+repeated cases and scores the matching baseline IDs. The report gives the
+release verdict separately. [Candidate comparison](CANDIDATE.md)
 
 ## Run a failed-boot rescue check
 

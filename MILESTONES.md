@@ -13,14 +13,14 @@
       upgrade, remove and purge on a clean VM (the QEMU lab), and on the
       dev VM over the hand install, with an upgrade, a remove and an
       install again — done 2026-10-09 (tag `m5`, package 0.5.0)
-- [ ] M6 incident factory and eval set
+- [x] M6 incident factory and eval set, completed 2026-12-03 (tag `m6` on `c2a1f81`)
 - [ ] M7 local model: sc why with llama.cpp, opt-in
 
-Current: **M6 is under way.** The first 13 commits and step 2
-(`sc check --tsv`) are integrated. Step 4 provides authenticated guest
-access and read-only boot evidence. Step 5 is complete with the approved fixture and transcript coverage.
-Step 6 verified the boot assessor against archived failures and a fresh authenticated reboot.
-Steps 0–11 and the step 13 baseline report are complete. Step 7 froze all 85
+**M6 is complete.** All 17 steps closed on 3 December 2026. On the tagged candidate, the installed checks covered 85 catalogue cases and 1,064 generated inputs. The rescue matrix recorded eight healthy recoveries and two expected shared-root failures. Case 50 passed its approved paired test. [Final release evaluation](eval/M6_RELEASE.md)
+
+## Earlier M6 measurements
+
+Step 7 froze all 85
 reviewed labels and verified the archived evidence. The set includes all 15
 designated harmless controls and meets every consumer coverage minimum.
 All 83 original case IDs have reviewed current definitions. Step 8 measured all 85
@@ -28,17 +28,19 @@ cases, with 80 of 80 changes recorded within watcher scope and 81 successful res
 in 82 attempts. Case #50 needed a harness repair after the restore ownership check
 refused to write. Step 10 verified 1,064 generated checks on the installed guest.
 All 331 neutral cases were clean and every result replayed. Step 11 passed the packaged rescue scenario in
-UEFI and BIOS. Step 12 has four UEFI verdicts across five distinct paths.
+UEFI and BIOS. Step 12 measured all five UEFI rescue paths on the baseline package.
 The missing data-device path recovered. In the separate boot-mount failure
 and both root-UUID cases, GRUB started Linux before offering a rescue menu.
-The damaged-menu case has no verdict. The step 13 pre-triage baseline replayed
+The damaged-menu case reached rescue. Its report listed the changed GRUB
+file and omitted the stock restore instructions. The step 13 pre-triage baseline replayed
 byte for byte from the catalogue and factory archives. [Baseline report](eval/REPORT.md) · [Evaluation plan](docs/M6_PLAN.md).
 
 ### M6 evaluation limits and follow-up
 
 The first [score report](eval/REPORT.md) names each of the 23 missed cases and 17
 severity disagreements across the three measured surfaces. The following limits
-explain why particular adverse changes can still pass the check.
+explain why particular adverse changes can still pass the check. The release
+review gives the disposition of all 23 cases by ID. [Case dispositions](docs/reviews/2026-12-03-m6.md#disposition-of-the-baseline-misses)
 
 | Area | What the baseline missed and why |
 | --- | --- |
@@ -49,11 +51,54 @@ explain why particular adverse changes can still pass the check.
 | Local policy and service wiring | Required host aliases, malformed entries skipped by the hosts parser, intended system limits and the runtime effect of unit symlinks remain gaps. The watcher can record a link change without validating its target. |
 | PAM and permission fixtures | PAM has no check-only validator in this milestone. The shadow, preload and two sudoers permission fixtures measure specific behavior on isolated paths. Their findings do not establish production-path coverage. |
 
+For M6 the owner accepted two further detection gaps as known limits.
+Effective SSH access-list coverage requires resolving all administrator
+identities and conditional policies. Detecting the loss of the last sudo
+grant requires resolving all applicable grants and includes. Both remain
+listed in the measured baseline.
+
+The baseline also found 17 cases where a rule flagged the change at a
+different severity from the observed outcome. The owner accepted these
+as M6 limits on 3 December 2026. The following table accounts
+for all 14 affected rules. The full report lists each case and its measured
+surfaces. [Per-case baseline](eval/REPORT.md#misses-and-severity-differences)
+
+| Rule | Current rating | Measured outcome and scope of the discrepancy |
+|---|---|---|
+| `grub-default-syntax` | Blocker | Four invalid defaults or drop-ins prevented regeneration. The existing menu remained usable. |
+| `grubcfg-syntax` | Blocker | An invalid optional `custom.cfg` produced a warning and boot continued. A syntax error in the main menu stopped boot. |
+| `sshd-listen-missing` | Warning | The guest lost its only SSH listener. Alternate listeners and socket activation affect whether another host would lose access. |
+| `flag-nologin` | Warning | Both non-root login paths failed on this guest. The same flag can represent intentional maintenance. |
+| `flag-sshd-not-to-be-run` | Warning | SSH became unavailable on this guest. Hosts differ in whether SSH provides the owner's access. |
+| `preload-missing-lib` | Error | The loader ignored the absent object and started the measured processes. |
+| `fstab-source-missing` | Blocker | A missing bind source caused the mount command to fail. Missing required disk sources stopped the guest boot. |
+| `fstab-fields` | Error | The malformed boot mount entry was skipped. The running guest masked the possible effect on later kernel updates. |
+| `passwd-invalid` | Error | A partial entry changed the effective shell field while the owner retained access. Other malformed entries can hide an account. |
+| `passwd-shell-missing` | Error | The selected shell failed its probe. The guest retained a separate administrative path. |
+| `sudoers-mode` | Error | An insecure mode on a README caused a warning. A policy-bearing drop-in can affect active grants. |
+| `sudoers-syntax` | Blocker | The invalid auxiliary grant left a working administrative grant. Other main-policy syntax failures denied sudo. |
+| `udev-invalid` | Error | The consumer skipped an optional scheduler setting. An invalid device rule can also affect access permissions. |
+| `unit-syntax` | Error | A broken SSH service cost the guest remote access. The effect depends on the service and available alternatives. |
+
 Two new rules cover the missing local root UUID in GRUB defaults and generated
 menus, and a mistyped permanent MAC address in the sole active networkd uplink
-profile. The tests use the original catalogue edits. Their effect on aggregate
-catch rates requires a fresh installed-package run. Existing severity decisions
-and the refused restore of the private PAM fixture remain under review.
+profile. The corrected package caught all three on edit, watcher and disk checks.
+Revision `19a653b` measured 44 cases before a root test caught a symlink
+changing during capture. Corrected revision `895617d` passed S1, including
+the full root Go suite and packaged UEFI and BIOS recovery. S2 verified all
+85 frozen labels and two healthy control boots. Step 14 measured all 85 cases
+on the corrected candidate. The editor refused 35 of 55 eligible adverse edits,
+the watcher recorded all 80 changes in scope, and 81 of 82 restores recovered
+stock with a healthy guest. S3 failed on case #50. The
+package preserved its parent ownership guard and left the changed private
+PAM file in place. The harness repaired the file. The later approved S3
+amendment passed on the same package with a fresh refusal and a successful
+root-owned recovery. The initial S4 recorded one pass, five failures and
+four inconclusive combinations. The new `c2a1f81` package completed S4 with
+eight healthy recoveries and two expected shared-root failures. All ten
+outcomes replayed. At that checkpoint, the new candidate still needed the complete release replay. [S4 verification](docs/CHANGE_AND_TEST_LOG.md#packaged-s4-rescue-repairs) [Restore sign-off addendum](docs/CHANGE_AND_TEST_LOG.md#case-50-restore-sign-off-amendment) The candidate report lists the 20 cases with a missed
+finding and the 17 other cases with a severity mismatch. It also gives the
+per-attempt rescue verdicts. [Candidate evaluation](eval/CANDIDATE.md)
 
 M5 is done (tag `m5` on `8f91158`, 2026-10-09). Plan
 [docs/M5_PLAN.md](docs/M5_PLAN.md): its questions ran on the

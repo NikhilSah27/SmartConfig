@@ -3102,3 +3102,692 @@ signoff_dir="$HOME/smartconfig-work/signoff"
 python3 -B "$signoff_dir/eval-20261203T121109Z-step12-uefi-5bDX/verify.py"
 bash "$signoff_dir/resume-step13/verify.sh"
 ```
+
+## 2026-12-03 — Installed measurements for the two candidate checker rules
+
+The five-case UEFI run used a clean local evaluation commit, `19a653b`,
+whose parent is checker revision `8e45a2b`. The product and packaging
+scripts matched the parent. The evaluation commit included the working
+catalogue, lab runner and documentation. The package SHA-256 was
+`000ff63cfcb234757965dd15afd508c1a5f84ef2caa3f2e9bb5d7fd6d7a6f1fa`.
+
+| Catalogue case | Editor | Watcher and on-disk check |
+| --- | --- | --- |
+| Generated GRUB menu root UUID | Refused | `grub-cmdline-root` blocker, line 154 |
+| GRUB defaults root UUID | Refused | `grub-cmdline-root` blocker, line 11 |
+| Sole Netplan uplink MAC typo | Refused | `netplan-nic-missing` blocker, line 6 |
+| GRUB OS prober control | Saved | Zero added findings |
+| Netplan nameserver control | Saved | Zero added findings |
+
+All five editor observations agreed with the watcher and checker. All five
+restores recovered stock and passed owner SSH, sudo and service health checks.
+Independent replay reproduced the score. The run completed its five requested
+cases and reported `PARTIAL` for the full 85-case catalogue.
+
+```sh
+make eval EVAL_ARGS="--case grub-cfg-root-wrong --case grub-cmdline-root-wrong --case netplan-mac-typo --case grub-disable-os-prober --case netplan-nameserver"
+run="$HOME/smartconfig-work/signoff/resume-step14-candidate-oFiXYPiz"
+python3 -B "$run/verify-installed.py" "$run/installed-nkBIGSXz/eval-candidate-19a653b0b956-6wzdpvux"
+```
+
+On the host, `make fmt vet`, uncached `make test` and `make race`, and
+`make m1-compat` passed. `make lab-test` passed all 680 tests and the guest
+shell syntax checks. The temporary-store smoke script on the packaged
+`8e45a2b` binary restored the original bytes and mode and verified history.
+Commands and logs are in `signoff/resume-host-checks-GG6kxJ8R` under the
+workspace. That run preceded the rescue-menu parser correction.
+
+## 2026-12-03 — All five baseline UEFI rescue paths measured
+
+The first fresh damaged-menu run stopped when the lab counted the selected
+rescue title twice. The raw console showed GRUB repainting the same row
+after the third Down key. With no countdown, the parser was still appending
+titles to its initial list. It now recognizes the two full-width footer
+clears at the end of the initial menu. Later redraws update the selection.
+The regression test also checks that two actual entries with the same title
+still prevent selection. Replay of the captured screen showed four entries
+and each of the four highlight positions.
+
+With the corrected parser, the same baseline package reached the rescue
+kernel and maintenance challenge. Its report listed the changed
+`/boot/grub/grub.cfg` with “no problem found” and gave no restore
+instructions. The runner stopped before authentication or repair. A lab
+regression test now distinguishes a missing restore section from a missing
+file in the list. The five distinct paths cover six frozen boot cases. One
+recovered and four failed, including three automatic-menu failures. This
+completes the step 12 measurement. Release sign-off still needs candidate
+results in both firmware modes.
+
+The final run used baseline revision `ba5a665` with the parser correction
+and the original package SHA-256
+`14fc54506a20b169b2a596352e389793a6831c61598af99e37086f2140b1a5e4`.
+The four prior records and both fresh attempts remain available independently.
+
+```sh
+# Run from the prepared baseline checkout with the corrected parser.
+SC_LAB_ACCEL=kvm python3 -Bu lab/rescue_eval.py grub-cfg-fi-deleted --mode uefi
+# Replay the archived evidence from the workspace.
+python3 -B signoff/step12-uefi-menu-replay-mrpBSuIM/audit.py
+```
+
+## 2026-12-03 — Candidate evidence reporting review
+
+Review found that a verified final write refusal could drop the whole case,
+including completed checker measurements. An interrupted batch could also
+omit its already saved cases from the summary. The lab now checks the exact
+refusal, stock version, first disallowed parent, ownership, and unchanged
+candidate bytes and metadata before it counts a refused restore. It preserves
+the other measured surfaces on that row. A completed stock restore followed
+by an independently measured new failed unit on the same authenticated boot
+counts as unhealthy. That observation ends collection on the guest. Unknown
+health or an unverified refusal cannot establish a restore outcome.
+
+An interrupted batch records the IDs it wrote and the result of the final
+revision check. The run remains inconclusive. The README now points to
+`results.json` for individual rules and lines. The raw observations and
+published scores from earlier runs keep their original provenance.
+
+Regression tests reproduced the reporting gaps. Fixtures cover a real
+ownership diagnostic, multiple non-root-owned parent directories, wrong version,
+changed bytes, lost contact, changed boot identity, newly failed mount and
+service units, and interrupted collection. The archived five-case
+measurements replayed with identical successful outcomes. These tests exercise
+the reporting changes on saved records and fixtures. The live `19a653b`
+measurements used that revision's original observer.
+
+```sh
+PYTHONPATH=lab python3 -B -m unittest test_eval_candidate test_eval_candidate_checkpoint test_eval_truth test_scside test_score
+make lab-test
+```
+
+The integrated focused suite passed 51 tests. The full lab suite passed
+687 tests and its shell syntax checks. On the integrated working tree,
+`make fmt vet test race` passed. Its log is
+`signoff/resume-step15-health/final-go.log` under the workspace.
+
+A separate clean local evaluation revision, `364b4de`, exercised the revised
+reporting code with `make eval EVAL_ARGS="--case netplan-nameserver"`.
+The installed UEFI guest saved the harmless edit with zero added findings,
+recorded it and restored stock with healthy SSH, sudo and services. The
+saved observation replayed with the working-tree verifier. Its archive is
+`signoff/step15-reporting-live-ypNfdxPE`. The 42-case comparison below
+uses the original `19a653b` package for every row.
+
+## 2026-12-03 — All 42 supported cases measured on the installed candidate
+
+The unchanged `19a653b` evaluation package completed 41 cases in one UEFI
+guest. The initial `grub-cfg-fi-deleted` capture ended with guest exit 2
+and insufficient evidence for a verdict. A fresh guest measured it with
+the same binary, package and frozen labels. The candidate refused that edit
+and reported the existing `grubcfg-syntax` blocker at line 116 on all
+three finding surfaces. Both attempts are retained.
+
+Replay verified all 42 observations and their provenance. On the 32 adverse
+cases with a measured editor decision, the candidate refused 20 edits and
+the baseline refused 17. The three added refusals were the two GRUB root
+UUIDs and the single-uplink Netplan MAC typo. Those were also the only
+three case IDs whose findings changed across editor, watcher and on-disk
+check. On the 16 blocker-labelled cases, on-disk blocker detections rose
+from nine to twelve. Six designated harmless controls had zero added findings.
+The watcher recorded all 42 changes. All 42 restores recovered stock with
+healthy owner SSH, sudo and services. The catalogue status is `PARTIAL`
+because 43 of the 85 cases are outside this candidate runner's current scope.
+
+```sh
+# Commands used in the clean local evaluation checkout, with separate output directories.
+make eval
+make eval EVAL_ARGS="--case grub-cfg-fi-deleted"
+# Replay both runs from the workspace.
+run=signoff/resume-step14-candidate-oFiXYPiz
+python3 -B "$run/supported-OdIeZefh/audit-retry.py" "$run/retry-4leuMAUu/eval-candidate-19a653b0b956-h1n96h_k"
+```
+
+The same-ID comparison and per-row source paths are in
+`retry-4leuMAUu/combined-verified` under that archive. The default run
+returned make exit 2 for the partial catalogue. The explicit retry returned
+0 after it measured the requested case. The original case #50 refusal
+and full candidate sign-off still require a disposition.
+
+## 2026-12-03 — Packaged S1 firmware checks on the measured candidate
+
+The exact `19a653b` package used for the 42-case evaluation passed the S1
+packaged recovery scenario in UEFI (7m39s) and BIOS (7m33s). Both runs
+used a clean checkout, authenticated at the maintenance prompt, restored
+stock bytes, and confirmed healthy repaired and follow-up boots. Both
+passed the five package lifecycle checks and clean guest shutdown with
+zero retries and zero warnings. The five optional GRUB-password checks were
+skipped in each mode. UEFI also skipped the two VGA-only checks.
+
+```sh
+SC_LAB_ACCEL=kvm LAB_REQUIRE_CLEAN=1 make lab-e2e LAB_E2E_ARGS=--deb
+```
+
+The package SHA-256 was
+`000ff63cfcb234757965dd15afd508c1a5f84ef2caa3f2e9bb5d7fd6d7a6f1fa`.
+The exact-candidate unprivileged checks also passed. They covered formatting,
+vet, all nine Go packages with and without the race detector, the 680 lab
+tests on that revision, M1 compatibility, smoke and a byte-identical package
+rebuild. Commands, ledgers, check results and the offline firmware verifier
+are in `signoff/m6-candidate-s1-zublruCR` under the workspace. The S4 matrix
+measures five distinct rescue paths in each firmware mode.
+
+The root Go suite ran on the same source revision in a fresh UEFI guest
+with Go 1.26.8 and vendored dependencies. Eight of nine packages passed.
+`internal/fsutil.TestReadStateUnstable` observed `Stable: true` after the
+test changed a symlink target during a snapshot. The suite exited 1 and
+the guest passed its final health check. S1 failed for revision `19a653b`.
+The full transcript and verdict are in
+`host-checks/guest-root-14cf_4ys` in the same archive.
+
+```sh
+SC_LAB_ACCEL=kvm python3 -B signoff/m6-candidate-s1-zublruCR/host-checks/run-root-guest.py
+```
+
+## 2026-12-03 — Two supplemental step 14 measurements
+
+Both private sysctl file creation cases passed on revision `19a653b`.
+The checker, editor and watcher reported a line 1 warning for
+`sysctl-key-typo`. The harmless `sysctl-swappiness` case stayed clean.
+Both edits saved, both restorations to prior absence required confirmation,
+and the guest passed its final health check. The run measured the file
+operations in a private view. The sysctl configuration was never applied.
+
+```sh
+cd ~/smartconfig-work/signoff/m6-candidate-s1-zublruCR/sysctl-supplement
+SC_LAB_ACCEL=kvm python3 -B supplement.py run
+python3 -B supplement.py replay installed-pjbs4275
+```
+
+The two IDs are distinct from the 42 built-in runner cases. The source
+revision, package and binary hashes, and frozen labels match. Coverage
+on this candidate is 44 of 85, with 41 remaining. Evidence is under
+`sysctl-supplement/installed-pjbs4275` in the S1 archive.
+
+## 2026-12-03 — Verify a changed symlink target before marking a snapshot stable
+
+The root suite on `19a653b` caught a symlink target change during
+`ReadState`. The link's metadata stamp can match after replacement.
+`internal/fsutil.readLink` now rereads the target relative to the open
+parent directory and reports stability only if the target and stamp
+both match. The original regression test caught the failure without
+modification.
+
+```sh
+make fmt vet
+go test -count=1 ./...
+go test -race -count=1 ./internal/fsutil
+SC_LAB_ACCEL=kvm python3 -B ~/smartconfig-work/signoff/m6-root-correction-DQQPEQUD/run-root-guest.py
+```
+
+The unprivileged suite passed all nine packages. The filesystem package
+passed under the race detector. A fresh guest ran the full Go suite
+as root on clean local evaluation revision `895617d`, which adds only
+this fix to `19a653b`. All nine packages passed, including the original
+regression. The guest remained healthy. The root verdict is in
+`signoff/m6-root-correction-DQQPEQUD/guest-root-kdt1fqhu/summary.json`
+under the workspace. The 44 catalogue measurements apply to `19a653b`.
+
+### S1 passed on corrected evaluation revision `895617d`
+
+The exact-revision host checks passed all 11 stages, including an
+identical independent package rebuild, formatting, vet, 680 lab tests,
+all nine Go packages with and without the race detector, smoke and M1
+compatibility. Package SHA-256 was
+`9ccff417481540f3d77349d6b1da29523aabc77dfd963b0524815a06c4ea2e2f`.
+The packaged recovery passed UEFI in 8m51s and BIOS in 10m03s. Both
+authenticated at the maintenance prompt, restored the stock file,
+verified healthy repaired and follow-up boots and passed D.1–D.5.
+Both modes had zero warnings and zero retries. Both observed early
+emergency boot outcome A and skipped the corresponding B2 verdict.
+The optional GRUB-password checks and UEFI VGA checks were skipped.
+
+```sh
+cd ~/smartconfig-work/signoff/m6-root-correction-DQQPEQUD
+bash parent-host-verification/verify-host.sh
+(cd source && SC_LAB_ACCEL=kvm LAB_REQUIRE_CLEAN=1 make lab-e2e LAB_E2E_ARGS=--deb)
+python3 -B firmware/verify-s1.py both
+```
+
+The root suite, firmware replay and host logs are under
+`signoff/m6-root-correction-DQQPEQUD`. S2–S5 remain open under the
+milestone's stage-by-stage approval process.
+
+## 2026-12-03 — M6 S2 frozen labels and two control boots
+
+From the clean S1 checkout at `895617dd1d4b2dcbfe469a580ea8d944543db316`:
+
+```sh
+SC_LAB_ACCEL=kvm make eval-truth
+```
+
+The target exited 0. It verified the frozen evidence archive against all
+85 current case definitions, the pinned image and provision revision. Every
+consumer met its coverage minimum. The frozen labels had SHA-256
+`6ec58e99a362ba83aebe5b92f7d6418582d5f10db44276dc5a2dfac097bcb5a4`.
+
+The same fresh UEFI guest reported two distinct boot IDs across a reboot.
+Both boots had working SSH and sudo, no failed units, active multi-user
+and local filesystem targets, and inactive emergency and rescue targets.
+The checkout stayed clean. The evidence is under
+`signoff/eval-truth-895617dd1d4b-l4o454sl` in the workspace, in
+`control.json` and `label-review.json`. S2 passed on the corrected revision.
+
+### Step 15 documentation and snapshot review
+
+The README now identifies the evaluation revision for the 44 measured
+cases and qualifies its automatic rescue menu description with the observed
+UEFI failures. The evaluation guide distinguishes the 42 cases supported
+by the standard command from the two supplemental measurements. The review
+checked the refusal counts against the scores on identical IDs. It also
+followed unstable symlink reads into manual snapshots, pre-restore backups
+and watcher retries. The regression caught the old implementation in the
+root guest. Whether it reaches the new target comparison depends on
+filesystem metadata reuse.
+
+```sh
+python3 -B lab/incidents.py check eval
+make -s eval-review
+make -s eval-baseline | cmp - eval/REPORT.md
+python3 -B lab/rescue_eval.py inventory
+make lab-test
+```
+
+The canonical working tree passed all 687 lab tests and guest-script syntax
+checks. The baseline report reproduced byte for byte. The rescue inventory
+listed five paths covering six cases. The focused reviews and test log are
+in `signoff/m6-s2-895617d` under the workspace.
+
+### Step 14 on corrected revision `895617d`
+
+Nine standard cases and three supplemental file creations ran on the
+same package used for S1. The editor refused all three GRUB and Netplan
+cases identified in triage. The watcher and checker reported the same
+blockers on the changed lines. The private sysctl typo saved with its
+line 1 warning. All eight designated harmless controls stayed clean.
+The watcher recorded every change. All 12 restores recovered stock and
+passed the guest health checks. The three creations needed confirmation
+to restore prior absence. No settings or device rules were applied in
+the supplemental observations. The udev file creation adds a control
+outside the earlier candidate's 44-case cohort.
+
+From the corrected checkout for the first command and from the workspace
+for the remaining commands:
+
+```sh
+SC_LAB_ACCEL=kvm make eval EVAL_SIGNOFF=~/smartconfig-work/signoff/m6-s2-895617d/step14 EVAL_ARGS='--case grub-cfg-root-wrong --case grub-cmdline-root-wrong --case netplan-mac-typo --case fstab-tmpfs --case fstab-noatime --case hosts-gateway-name --case sshd-client-alive --case netplan-nameserver --case grub-disable-os-prober'
+SC_LAB_ACCEL=kvm python3 -B signoff/m6-s2-895617d/sysctl-supplement/supplement.py run
+SC_LAB_ACCEL=kvm python3 -B signoff/m6-s2-895617d/udev-control/supplement.py run
+python3 -B signoff/m6-s2-895617d/score-focused.py
+```
+
+Both the candidate verifier and the current working-tree verifier
+reconstructed the nine standard rows and their stored score exactly.
+Both supplemental runs also passed raw replay. The combined result is
+12 measured, 73 pending, with the full catalogue verdict `PARTIAL`.
+Evidence and source mapping are in `signoff/m6-s2-895617d/focused-summary.json`.
+
+## 2026-12-03 — M6 triage and release decisions
+
+The owner accepted the remaining measured severity disagreements and the
+unimplemented SSH and sudo policy rules as M6 limits. MILESTONES now maps
+the 17 baseline severity disagreements to all 14 rule IDs and records the
+observed consequence and limits of each inference. The two implemented
+checker rules remain covered by three measured blocker cases.
+
+The owner requires the private PAM parent-ownership guard to remain in
+force. If the corrected candidate refuses the restore, S3 fails and the
+release stays blocked, even if the harness subsequently repairs the fixture.
+
+### S3 reproduced the private fixture restore refusal on the corrected package
+
+The standard `SC_LAB_ACCEL=kvm make eval` run on `895617d` measured all
+42 supported cases in one guest and exited 2 for partial catalogue
+coverage. The distinct supplemental cases from the earlier focused run
+brought verified coverage to 45. All 45 of those restores succeeded.
+
+In a fresh guest the dedicated ownership test used the original frozen
+private dependency fixture under the regular user's home directory.
+The editor refused the write. A manual stock snapshot made a real restore
+attempt possible. `sc restore 7ad0be` exited 1 and named the UID 1000
+parent. The changed bytes remained until the harness put back stock.
+The result is a failed S3 restore, as the owner required. No ownership rule
+was loosened. The raw record and ownership chain are under
+`signoff/m6-final-895617d/supplement/installed-1xjrs58l/pam-sshd-module-missing`.
+
+```sh
+SC_LAB_ACCEL=kvm python3 -B signoff/m6-final-895617d/supplement/private_fixtures.py run
+```
+
+### Corrected package generated-input score
+
+The pinned graph, guest stock and all 1,064 ordered input identities matched
+the baseline. All 1,064 completed. Replaying in the guest and rescoring the
+raw TSV independently reproduced the result. All 331 neutral inputs were
+clean. One changed assessment gained the Netplan MAC blocker on line 6,
+leaving 421 changed-content inputs with no added finding or note. The guest
+retained all 26 original stock files and passed its final health checks.
+
+```sh
+SC_LAB_ACCEL=kvm python3 -B signoff/m6-final-895617d/factory/run_factory.py --run
+python3 -B signoff/m6-final-895617d/factory/run_factory.py --verify signoff/m6-final-895617d/factory/installed-qcboah3x
+```
+
+The release review names all 23 baseline misses. Recomputing the distinct
+affected rule IDs from the archived findings yielded the 14 rules listed
+in MILESTONES for the 17 severity disagreements. The verified 895617d
+commit is available in the canonical repository on the local branch
+`m6-eval-895617d`. The working checkout's product sources in `cmd`,
+`internal` and `scripts` matched that revision.
+
+### Corrected candidate comparison and documentation review
+
+A fresh replay verified 77 distinct frozen case IDs on the corrected package.
+The baseline comparison used exactly those 77 IDs. The editor refused 29
+of 47 eligible adverse edits, compared with 26 of 47 at baseline. The watcher
+recorded all 72 changes in scope. All 15 designated controls had zero added
+findings. Of 74 eligible restores, 73 recovered stock and passed the guest
+health check. Case #50 remains the sole verified restore failure. The eight
+outstanding IDs and the split by applicable surface are in
+[the candidate comparison](../eval/CANDIDATE.md).
+
+The first unit-link attempt stopped when the observer compared the PID printed
+by global `sc status` to the private watcher PID. The status command can report
+another active watcher. Independent evidence bound the intended watcher to the
+package executable, unit journal, boot, readiness notification and recorded
+row. After correcting the observer, both link cases passed capture and replay
+on a fresh guest. The combined comparison counts each case once.
+
+From the workspace, the following commands regenerate the catalogue comparison
+and check the documented dispositions. From the source checkout,
+`make lab-test` passed all 687 tests, and
+`make -s eval-baseline | cmp - eval/REPORT.md` confirmed that the published
+baseline still reproduces byte for byte.
+
+```sh
+python3 -B signoff/m6-final-895617d/update-report.py
+python3 -B signoff/m6-final-895617d/verify-triage.py
+```
+
+### Corrected candidate checker and rescue replay
+
+The interrupted guest capture stopped after startup. A fresh guest at
+`895617d` completed all eight copied-file comparisons. Exit codes and added
+findings matched the archived guest baseline for each case. Six changed
+copies gained a finding. The home-directory typo added none and PAM reported
+that it has no checker. Canonical-path editor, watcher and restore observations
+are still missing for these eight cases. Full coverage is 77 of 85.
+
+Across the ten S4 combinations of rescue path and firmware, 1 passed, 5 failed and 4 remain inconclusive.
+The damaged GRUB menu on BIOS occupied a VGA-only boot with zero serial bytes.
+The original independent capture included later menu input in that boot.
+The replay now closes the observation at the next reset or shutdown even if the
+serial offset is identical. Its regression test initially failed with one extra
+input. Replay of the original bytes and VGA frames verified the missing stock
+restore instructions. Eleven receipts, including the additional BIOS data-mount
+attempt, replayed across all ten firmware and path combinations.
+
+The following commands ran from `~/smartconfig-work/signoff/m6-final-895617d`.
+The matrix and report tests passed (13), as did the copied-check tests (4).
+The source checkout's `make lab-test` passed all 687 tests with local sockets
+available. The sandboxed attempt denied socket creation.
+`make -s eval-baseline | cmp - eval/REPORT.md` matched the published baseline.
+The S3 release hold on case #50 remains in effect. [Candidate results](../eval/CANDIDATE.md)
+
+```sh
+SC_LAB_ACCEL=kvm python3 -Bu guest-copied-check/checks.py run
+(cd guest-copied-check && python3 -B -m unittest -v test_checks)
+(cd rescue && python3 -B -m unittest -v test_matrix test_table)
+python3 -B rescue/offline.py
+python3 -Bu rescue/matrix.py run bios --case fstab-uuid-one-char
+python3 -B rescue/matrix.py replay both
+python3 -B update-report.py
+python3 -B verify-triage.py
+```
+
+### Step 14 complete on the corrected candidate
+
+The eight cases previously measured only with copied checker inputs now have
+native-path editor, watcher, checker and restore receipts on the pinned
+`895617d` package. The collector and installed watcher shared a private
+configuration view. Independent guest health checks used operational stock.
+The first attempt stopped before the first edit because the RAM-backed store
+had 189 MiB free. The retry used the guest disk and passed the 256 MiB minimum.
+
+The editor refused six of the eight and saved the administrator home typo and
+PAM module typo. The watcher recorded every change. All eight restores returned
+stock and passed guest health. Full replay on matching IDs gives 85 of 85
+cases, 35 of 55 adverse edits refused (32 at baseline), 80 of 80 applicable
+changes recorded, 15 clean harmless controls and 81 of 82 healthy restores.
+Case #50 remains the sole restore refusal and S3 still fails. The four
+inconclusive BIOS results remain open. [Corrected candidate](../eval/CANDIDATE.md)
+
+Commands from the workspace:
+
+```sh
+SC_LAB_ACCEL=kvm python3 -Bu signoff/m6-final-895617d/final-eight/supplement.py run
+python3 -B -m unittest discover -s signoff/m6-final-895617d/final-eight
+python3 -B signoff/m6-final-895617d/final-eight/supplement.py replay signoff/m6-final-895617d/final-eight/installed-3ev_tcwo
+python3 -B signoff/m6-final-895617d/update-report.py
+python3 -B signoff/m6-final-895617d/verify-triage.py
+cmp signoff/m6-final-895617d/candidate-report.md ~/code/smartconfig/eval/CANDIDATE.md
+```
+
+All three supplemental tests passed. They include rejection of a dropped
+restore receipt and of a checker or editor invocation targeting a copied file.
+From the source checkout, `go test -count=1 ./internal/check`, `make lab-test`
+(687 tests and shell syntax), and `make -s eval-review` (85 usable labels)
+passed. The evidence is under `signoff/m6-final-895617d/final-eight`.
+
+### Step 15 candidate report and release-document checks
+
+The earlier candidate table gave aggregate totals and linked to baseline
+exceptions. The corrected report now lists the outcome, observed severity
+and each applicable surface's rating for all 37 candidate exceptions.
+Twenty cases had a missed finding and 17 others had a severity mismatch.
+The table is computed from the corrected guest rows. A separate test
+independently rebuilds every table row and checks its incident link.
+
+The evaluation guide now names the revision that introduced interrupted-run
+checkpoint fields and distinguishes the standard command's 42-case coverage
+from the archived 85-case comparison. The project README and release review
+now distinguish the passing S1 packaged recovery scenario from the
+S4 path-by-firmware failures and inconclusive results.
+
+From the workspace:
+
+```sh
+python3 -B signoff/m6-final-895617d/rescue/matrix.py replay both
+python3 -B signoff/m6-final-895617d/update-report.py
+python3 -B -m unittest discover -s signoff/m6-final-895617d/step15-final
+python3 -B signoff/m6-final-895617d/verify-triage.py
+cmp signoff/m6-final-895617d/candidate-report.md ~/code/smartconfig/eval/CANDIDATE.md
+```
+
+The report test failed on the missing candidate-specific table before the
+change and passed afterward. Replay reconstructed all 85 catalogue rows and
+all 11 rescue attempts across ten combinations. The factory verifier
+(`factory/run_factory.py --verify` on a temporary directory containing the
+archived request, raw results, health snapshots and guest evidence) reproduced
+the original generated-input receipt byte for byte. All 110 local links in
+the README, milestone ledger, evaluation guide, candidate report and release
+review resolved. Evidence is in `signoff/m6-final-895617d/step15-final`.
+
+From the canonical checkout, `make fmt vet test race` passed, including all
+nine Go packages in the ordinary and race runs. `make lab-test` passed 687
+tests and guest shell syntax checks. `make -s eval-review` verified 85 usable
+labels; `make -s eval-baseline | cmp - eval/REPORT.md` reproduced the baseline.
+All 495 files tracked by the local review revision under `cmd/`, `internal/`,
+`lab/` and `scripts/` matched the canonical working files byte for byte.
+Step 15's multi-reviewer pass awaits the owner's choice under question 8
+of the milestone plan. S3 remains failed and the release hold is in force.
+
+### M6 step 15 complete after the three-reviewer pass
+
+The owner approved the final review on 3 December. The catalogue reviewer
+rebuilt the two comparison columns, checked all case-to-capture mappings and
+replayed the raw factory records. The firmware reviewer verified the S1
+receipts and all 11 S4 attempts. The implementation reviewer checked the
+actual #50 restore receipt, where the guard runs relative to the force option,
+and which revisions and archives contain the documented files.
+
+The review reproduced a renderer defect with a modified factory receipt:
+it could print a success paragraph despite a failed receipt. The renderer now
+replays raw inputs in a temporary directory, checks the recorded receipt
+against the reconstruction and fills the summary from measured values. A
+second regression covers the previously omitted catch rates by observed
+severity, over- and under-rating totals and changed-line agreement. Both
+regressions failed before correction. The corrected report and evaluation
+guide identify the guest, frozen labels and archive layout. The README
+explains that privileged writes through a user-owned directory are still
+refused when the configuration-check prompt is skipped.
+
+Commands from the workspace:
+
+```sh
+python3 -B signoff/m6-final-895617d/update-report.py
+python3 -B -m unittest discover -s signoff/m6-final-895617d/step15-final
+python3 -B -m unittest discover -s signoff/m6-final-895617d/supplement -p test_private.py
+python3 -B signoff/m6-final-895617d/verify-triage.py
+cmp signoff/m6-final-895617d/candidate-report.md ~/code/smartconfig/eval/CANDIDATE.md
+```
+
+The three report tests and three private-fixture tests passed. The fresh full
+replay produced 85 measured, 15 clean controls and 81 of 82 healthy restores.
+S1 and S2 passed. S3 failed. S4 records one pass, five failures and four
+inconclusive combinations. Step 16 and the release tag remain open.
+[Final review](reviews/2026-12-03-m6.md#step-15-final-review)
+
+## Case 50 restore sign-off amendment
+
+2026-12-03. The owner approved testing the privileged ownership refusal and
+successful root-owned recovery separately. The shipped store and CLI already
+implement both behaviors. The lab now captures each snapshot, restore command,
+file state and guest health. The amended S3 criterion applies only to case #50.
+[Acceptance criteria](M6_PLAN.md#11-acceptance-and-sign-off) · [Lab procedure](../eval/README.md#verify-the-amended-case-50-criterion)
+
+The installed candidate was `895617dd1d4b2dcbfe469a580ea8d944543db316`,
+package SHA-256 `9ccff417481540f3d77349d6b1da29523aabc77dfd963b0524815a06c4ea2e2f`.
+A first guest run exposed an uninitialized private store. The runner now calls
+`sc init` before the snapshots. The next fresh guest produced both receipts.
+`sc restore bec68b` exited 1 at the UID 1000 home. The changed file retained
+its bytes, owner, group and mode. `sc restore 629620` exited 0 at the
+root-owned private path. The file recovered its exact stock SHA-256,
+UID 0, GID 0 and mode 0600. Separate SSH and sudo probes succeeded and
+systemd reported zero failed units before and after on that boot.
+
+Commands used with the original built checkout and package:
+
+```sh
+cd ~/code/smartconfig
+python3 -B -m unittest discover -s lab -p 'test_restore_pair.py'
+make lab-test
+cd ~/smartconfig-work
+src=$(realpath signoff/m6-root-correction-*/source)
+dest=signoff/m6-pam-restore-pair/installed
+SC_LAB_ACCEL=kvm python3 -B ~/code/smartconfig/lab/restore_pair.py --source "$src" --deb "$src"/dist/*.deb --output "$dest"
+python3 -B ~/code/smartconfig/lab/restore_pair.py --source "$src" --deb "$src"/dist/*.deb --output "$dest" --replay
+python3 -B signoff/m6-pam-restore-pair/audit.py
+```
+
+All 690 lab tests passed. The audit replayed all 85 original catalogue cases,
+checked the candidate and package identity against the factory result, and
+verified 15 clean controls, 81 healthy restores and exactly one ownership
+refusal. The new paired restore evidence satisfies the amended S3 criterion
+on this package. The dated candidate report retains the original S3 failure.
+S4 still has one pass, five failures and four inconclusive outcomes.
+Raw receipts and logs are in `~/smartconfig-work/signoff/m6-pam-restore-pair/`.
+
+## Packaged S4 rescue repairs
+
+2026-12-03. The original candidate passed one of ten combinations. Three
+UEFI traces showed `recordfail=1`, an empty `smartconfig_pending` and
+a zero timeout. The packaged GRUB policy now opens the menu after either
+failure marker. The generated policy is exercised with a healthy boot,
+each marker independently, and existing positive and indefinite timeouts.
+
+The damaged-menu reports on both firmware modes named the changed menu
+without an undo command. The read-only rescue console disables external
+validators. It now offers a conditional restore of changed menu contents
+from the last healthy boot when menu syntax could not be checked. It can
+also identify a change to the filesystem type of the same required
+`/boot` device in fstab. A diagnosed blocker or error has priority. A
+conditional restore requires a single eligible change with a usable
+healthy version. The original catalogue severity rules still apply.
+
+The BIOS observer now combines the exact failed mount unit, failed
+local filesystems, emergency target, maintenance challenge and evidence
+from the same boot when login and emergency output share the console.
+Menu discovery uses VGA frames from the current reset and the subsequent
+serial kernel start. Replaying the old captures reproduced the two mixed
+mount endpoints and three zero-time menus. The old receipts keep their
+original verdicts.
+
+The local branch `m6-s4-candidate` identifies the tested package at
+`c2a1f81a388653f13a3a97c6666a542f217e0c5e`. Its Debian package SHA-256
+is `714a3558ee9dc16ded3efb3c55ebf27413b2f7dfb2ca8cfa30df16ae007c613b`.
+The sign-off workspace keeps the checkout, package and receipts under
+`signoff/m6-s4-repair/`. The pilot `489495a` recovered the separate
+boot-mount case on UEFI. The subsequent candidate adds an exact device
+unit match for BIOS evidence.
+
+```sh
+cd ~/smartconfig-work/signoff/m6-s4-repair/verified-source
+make deb
+make fmt vet test race
+cd ~/code/smartconfig
+make lab-test
+cd ~/smartconfig-work/signoff/m6-s4-repair
+python3 -Bu matrix.py run both --source verified-source
+python3 -Bu matrix.py replay both --source verified-source
+```
+
+The Go formatting, vet, unit and race checks passed. The lab suite passed
+695 tests and the guest shell syntax checks.
+
+The first BIOS syntax attempt on the new candidate was inconclusive. Its
+first diagnostic screen changed immediately after a firmware reset. The
+observer had required the preceding VGA poll also to begin after reset.
+Host observer `a31b39f` now accepts a new diagnostic acquired after reset
+when ordered screens corroborate the firmware banner, disk launch, GRUB
+diagnostic and selected Ubuntu menu. The prior attempt is retained. All
+696 lab tests passed on the amended host observer.
+
+```sh
+cd ~/smartconfig-work/signoff/m6-s4-repair
+python3 -Bu matrix.py run bios --case grub-cfg-fi-deleted --source verified-source --bios-syntax-observer
+python3 -Bu matrix.py replay both --source verified-source
+SC_LAB_ACCEL=kvm python3 -B verified-source/lab/restore_pair.py --source verified-source --deb verified-source/dist/*.deb --output pam-pair
+python3 -B verified-source/lab/restore_pair.py --source verified-source --deb verified-source/dist/*.deb --output pam-pair --replay
+```
+
+S4 verified all ten combinations. The data mount, boot filesystem type,
+default entry root UUID and damaged GRUB syntax each recovered on both
+firmware modes. The shared bad root UUID reached the selected rescue
+kernel and stopped in initramfs on both, satisfying the documented limit.
+The new package also passed the two ownership and recovery checks for
+case #50. The complete S1–S3 release records belong to the earlier package.
+The `m6` tag remains open.
+
+## M6 release sign-off on 3 December 2026
+
+Step 16 required fresh evidence on `c2a1f81a388653f13a3a97c6666a542f217e0c5e` because the rescue repairs changed the installed package. The archived Debian package and its extracted binary matched a clean rebuild. The release evaluation freezes the complete same-ID comparison, the measured limits, the package digests and the source archive for each case. [M6 release evaluation](../eval/M6_RELEASE.md)
+
+From the source checkout, `make deb`, `./scripts/smoke-store.sh`, `make fmt`, `make vet`, `make test`, `make race`, `make m1-compat` and `make lab-test` passed. Go used 1.26.8. All 695 lab tests passed. In a disposable UEFI guest the root suite ran with count 1 and all nine packages passed, including the unstable-read regression. The root log records 25 skips. Both modes of `SC_LAB_ACCEL=kvm LAB_REQUIRE_CLEAN=1 make lab-e2e LAB_E2E_ARGS=--deb` passed on the early boot path without a retry. The broader multi-user failed-boot path was unobserved in these two runs.
+
+The commands below use the private sign-off workspace. The standard runner covers 42 cases and returns PARTIAL (make exit 2). Its requested set completed. Twelve other collectors measured the remaining 43 distinct cases. All 85 combined observations replayed. The watcher saw 80/80 in scope. Of 82 restores, 81 recovered stock. Case 50 preserved the changed bytes under the guard, and a separate restore succeeded under root-owned ancestors. Both generated collections checked 1,064 inputs including 331 clean neutral inputs. The ten S4 cells replayed as eight recoveries and two expected shared-root failures.
+
+```sh
+run=~/smartconfig-work/signoff/m6-release-c2a1f81
+src=~/smartconfig-work/signoff/m6-s4-repair/verified-source
+EVAL_SIGNOFF="$run/truth" make -C "$src" eval-review
+SC_LAB_ACCEL=kvm EVAL_SIGNOFF="$run/truth" make -C "$src" eval-truth
+SC_LAB_ACCEL=kvm EVAL_SIGNOFF="$run/catalogue" make -C "$src" eval
+SC_LAB_ACCEL=kvm python3 -Bu "$run/s1-root/run-root-guest.py"
+SC_LAB_ACCEL=kvm python3 -Bu "$run/factory/run_factory.py" --run
+SC_LAB_ACCEL=kvm python3 -Bu "$run/supplemental/capture.py" resume
+python3 -B "$run/firmware/verify-s1.py" both
+python3 -B -m unittest discover -s "$run/aggregate" -p 'test_verify.py' -v
+python3 -B "$run/aggregate/verify.py"
+```
+
+All seven aggregate verifier regression tests passed. Exact guest identities, all stage exits and the independent review are recorded in `signoff/m6-release-c2a1f81/`. The annotated tag points to the tested source. The docs and frozen score are on the documentation-only successor branch `m6-release-evidence`. The measured pre-tag Debian version and the version computed by a fresh post-tag build differ.
