@@ -74,6 +74,53 @@ def state(path):
     return dict(sha256=digest(path.read_bytes()), mode=stat.S_IMODE(m.st_mode), uid=m.st_uid, gid=m.st_gid)
 
 
+def nonroot_parents(path):
+    """Measure ownership of the actual directory chain in this mount namespace."""
+    owners = {}
+    for parent in path.parents:
+        info = parent.lstat()
+        require(stat.S_ISDIR(info.st_mode), "non-directory or symbolic parent")
+        if info.st_uid != 0:
+            owners[str(parent)] = info.st_uid
+    return owners
+
+
+def verify_ownership_refusal(path, ident, guard):
+    owners = guard["parents"]
+    require(guard["path"] == str(path) and isinstance(owners, dict) and owners,
+            "missing restore parent")
+    chain = [str(p) for p in reversed(path.parents) if p != Path("/")]
+    require(owners.keys() <= set(chain) and all(type(uid) is int and uid > 0 for uid in owners.values())
+            and re.fullmatch("[0-9a-f]{6}", ident),
+            "invalid restore parent or version")
+    # The store walks from the root towards the file, stopping at the first refusal.
+    parent = next(p for p in chain if p in owners)
+    uid = owners[parent]
+    diagnostic = f"sc: refusing to restore into {parent} (owner uid {uid}, not root); see it with: sc cat {ident}\n"
+    result = guard["result"]
+    require(type(result["rc"]) is int and result == dict(rc=1, out="", err=diagnostic),
+            "unverified restore ownership refusal")
+
+
+def restore_version(sc, path, ident, stock, *, final_candidate=None):
+    if final_candidate is not None:
+        require(state(path) == final_candidate, "final restore candidate changed")
+    r = sc("restore", ident, codes=(0, 1, 2) if final_candidate is not None else (0, 2))
+    if r["rc"] == 1:
+        guard = dict(path=str(path), parents=nonroot_parents(path), result=r)
+        verify_ownership_refusal(path, ident, guard)
+        require(final_candidate is not None and state(path) == final_candidate,
+                "refused restore changed the candidate")
+        return dict(restore_asked=False, restore_receipt=None, restore_refusal=guard)
+    asked = r["rc"] == 2
+    if asked:
+        require(f"not restored: {path} is unchanged" in r["err"], "unexpected restore decision")
+        r = sc("restore", "--force", ident)
+    require(r["out"].startswith(f"restored {path} from {ident} ") and state(path) == stock,
+            "restore verification failed")
+    return dict(restore_asked=asked, restore_receipt=r["out"].split(" (", 1)[0].strip())
+
+
 def fixture_plan(req):
     """Read the operational stock from outside the observer's private namespace."""
     inc=req["incident"]
@@ -94,7 +141,8 @@ def fixture_plan(req):
     candidate=stock | dict(sha256=digest(body),mode=action.mode if action.mode is not None else stock["mode"])
     delta=difflib.SequenceMatcher(None,data.splitlines(),body.splitlines(),autojunk=False)
     lines=[n for tag,_,_,i,j in delta.get_opcodes() if tag!="equal" for n in range(i+1,j+1)]
-    return dict(live=live,stock=stock,candidate=candidate,changed_lines=lines)
+    return dict(live=live,stock=stock,candidate=candidate,changed_lines=lines,
+                nonroot_parents=nonroot_parents(path))
 
 
 def private_journal(path, auto, event, messages):
@@ -180,14 +228,6 @@ def measure(req, work, unit):
         return command([SC,*args],codes=codes,env=(env | {"EDITOR":str(editor)} if editor else env))
     def rows():
         return e2e.log_rows(sc("log","-n","30",path, codes=(0,1))["out"])
-    def restore(ident):
-        r = sc("restore",ident,codes=(0,2))
-        asked = r["rc"] == 2
-        if asked:
-            require(f"not restored: {path} is unchanged" in r["err"], "unexpected restore decision")
-            r = sc("restore","--force",ident)
-        require(r["out"].startswith(f"restored {path} from {ident} ") and state(path)==stock, "restore verification failed")
-        return dict(asked=asked,receipt=r["out"].split(" (",1)[0].strip())
     # systemd-cat execs sc; journal entries identify the candidate by the
     # transient service, its actual PID, boot ID and executable.
     # sc emits journald's priority prefix when JOURNAL_STREAM identifies
@@ -229,7 +269,7 @@ def measure(req, work, unit):
                 editrow,added=scside.saved_edit(str(path),ident,ed["out"])
                 require(state(path)==candidate and any(r[0]==editrow and r[2]=="edit" for r in rows()),"unverified saved edit")
                 edit=dict(decision="saved",added=added)
-                restore(ident)
+                restore_version(sc, path, ident, stock)
         known={r[0] for r in rows()}
         cursor=command(["journalctl","-n","1","--show-cursor","--no-pager"])["out"].split("-- cursor: ")[-1].strip()
         require(cursor.startswith("s="),"missing journal cursor")
@@ -259,7 +299,7 @@ def measure(req, work, unit):
                   and v.get("_BOOT_ID")==boot.replace("-","") and v.get("_SYSTEMD_UNIT")==unit]
         event=f"mode {stock['mode']:04o}->{candidate['mode']:04o}" if action.kind=="mode" else "changed"
         added=scside.watcher_findings(str(path),auto,messages,event=event)
-        restoration=restore(ident)
+        restoration=restore_version(sc, path, ident, stock, final_candidate=candidate)
         require(state(live)==pristine, "live configuration changed")
         changes=difflib.SequenceMatcher(None,original.splitlines(),changed.splitlines(),autojunk=False)
         lines=[n for tag,_,_,i,j in changes.get_opcodes() if tag!="equal" for n in range(i+1,j+1)]
@@ -268,7 +308,7 @@ def measure(req, work, unit):
                     restored=state(path),live_before=pristine,live_after=state(live),free_bytes=free,unit=unit,
                     watcher_pid=watcher.pid,stock_id=ident,auto_id=auto,changed_lines=lines,before=before,after=after,
                     edit=edit,watcher_added=added,watcher_event=event,journal=private_journal(path,auto,event,messages),
-                    restore_asked=restoration["asked"],restore_receipt=restoration["receipt"])
+                    **restoration)
     finally:
         watcher.terminate()
         try:

@@ -1,9 +1,11 @@
 import json
+import tempfile
 from pathlib import Path
 
 import incidents
 import vm
 import unittest
+from unittest.mock import Mock, patch
 
 import eval_candidate as candidate
 import eval_candidate_guest as guest
@@ -31,6 +33,40 @@ class TestCandidate(unittest.TestCase):
         with self.assertRaises(ValueError):
             guest.refused(path, output.replace("not saved:", "saved:"))
 
+    def test_final_restore_ownership_guard(self):
+        # Step 8's private PAM fixture. Its diagnostic is reused offline only.
+        path = Path("/home/owner/example")
+        stock = {"sha256": "a" * 64}
+        changed = {"sha256": "b" * 64}
+        refused = dict(rc=1, out="", err="sc: refusing to restore into /home/owner "
+                       "(owner uid 1000, not root); see it with: sc cat bfef69\n")
+        with patch.object(guest, "nonroot_parents", return_value={"/home/owner": 1000}), \
+                patch.object(guest, "state", return_value=changed):
+            command = Mock(return_value=refused)
+            result = guest.restore_version(command, path, "bfef69", stock, final_candidate=changed)
+            command.assert_called_once_with("restore", "bfef69", codes=(0, 1, 2))
+            self.assertEqual(result["restore_refusal"]["result"], refused)
+            self.assertFalse(result["restore_asked"])
+            for invalid in (refused | {"out": "extra"}, refused | {"err": refused["err"] + "extra"},
+                            refused | {"err": refused["err"].replace("bfef69", "aaa111")},
+                            refused | {"err": refused["err"].replace("/home/owner", "/elsewhere")},
+                            refused | {"err": refused["err"].replace("uid 1000", "uid 1001")}):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    guest.restore_version(Mock(return_value=invalid), path, "bfef69", stock,
+                                          final_candidate=changed)
+            with patch.object(guest, "state", side_effect=[changed, stock]), self.assertRaises(ValueError):
+                guest.restore_version(command, path, "bfef69", stock, final_candidate=changed)
+
+    def test_guard_uses_first_nonroot_parent_from_root(self):
+        path = Path("/home/owner/subdir/sample")
+        evidence = dict(path=str(path), parents={"/home/owner/subdir": 1001, "/home/owner": 1000},
+                        result=dict(rc=1, out="", err="sc: refusing to restore into /home/owner "
+                                    "(owner uid 1000, not root); see it with: sc cat bfef69\n"))
+        guest.verify_ownership_refusal(path, "bfef69", evidence)
+        evidence["result"]["err"] = evidence["result"]["err"].replace("/home/owner ", "/home/owner/subdir ")
+        with self.assertRaises(ValueError):
+            guest.verify_ownership_refusal(path, "bfef69", evidence)
+
     def test_only_named_cases_and_paths(self):
         root=Path(vm.REPO)/"eval"
         catalogue=incidents.load_all(str(root))
@@ -53,6 +89,29 @@ class TestCandidate(unittest.TestCase):
                 candidate.verify_identity(record | broken, "a"*32, "b"*64, snap, snap)
         with self.assertRaises(ValueError):
             candidate.verify_identity(record, "a"*32, "b"*64, snap, snap | dict(sudo_warning=True))
+
+    def test_collection_stops_after_checkpointing_unhealthy_restore(self):
+        snap = dict(boot_id="11111111-1111-4111-8111-111111111111", run="r", ssh="connected",
+                    sudo="ok", sudo_warning=False, failed_units=[])
+        cases = [{"id": "first"}, {"id": "second"}]
+        row = {"id": "first", "surfaces": {"restore": {"asked": False, "healthy": False}}}
+        response = Mock(ok=True, out="{}")
+        with (tempfile.TemporaryDirectory() as name,
+              patch.object(vm, "ssh", return_value=response),
+              patch.object(vm, "scp_to", return_value=response),
+              patch.object(candidate.health, "observe", side_effect=[snap, snap | {"failed_units":["test.service"]}]),
+              patch.object(candidate, "verify_result", return_value=row)):
+            root = Path(name)
+            deb = root / "candidate.deb"
+            deb.touch()
+            package = dict(binary="b"*64, sha256="c"*64)
+            results = candidate.collect({"ssh_port": 22, "key": "key"}, "secret", deb, package, cases,
+                                        {"first","second"}, {}, {}, root)
+            self.assertEqual(results, [row])
+            self.assertEqual(json.loads((root/"results.json").read_bytes()), [row])
+            proof = json.loads((root/"first"/"observation.json").read_bytes())
+            self.assertEqual(proof["after"]["failed_units"], ["test.service"])
+            self.assertFalse((root/"second").exists())
 
     def test_guest_redaction_preserves_added_identity_and_journal(self):
         path="/etc/hosts"
@@ -88,6 +147,45 @@ class TestCandidate(unittest.TestCase):
                     restore_asked=False,restore_receipt="restored /etc/smartconfig-shadow-marker from abc123")
         result=candidate.verify_result(inc,record,token,binary,snap,snap,plan)
         self.assertEqual(set(result["surfaces"]),{"scd","check","restore"})
+        self.assertTrue(result["surfaces"]["restore"]["healthy"])
+        failed = snap | {"failed_units": ["example.service"]}
+        unhealthy = candidate.verify_result(inc,record,token,binary,snap,failed,plan)
+        self.assertEqual(unhealthy["surfaces"], result["surfaces"] | {"restore": {"asked":False, "healthy":False}})
+        root = Path(vm.REPO) / "eval"
+        scored = candidate.score.score(incidents.load_all(str(root)), json.loads((root/"labels.json").read_bytes()),
+                                       [unhealthy])
+        self.assertEqual(scored["restore"]["unhealthy"], [inc["id"]])
+        self.assertEqual(candidate.catalogue_verdict(scored), "FAIL")
+        failed_mount = snap | {"failed_units": ["data.mount"]}
+        row = candidate.verify_result(inc, record, token, binary, snap, failed_mount, plan)
+        self.assertFalse(row["surfaces"]["restore"]["healthy"])
+        for incomplete in ({"ssh":"unavailable"}, {"sudo":"failed"}, {"sudo_warning":True},
+                           {"run":"different"}, {"boot_id":"22222222-2222-4222-8222-222222222222"},
+                           {"failed_units":None}, {"failed_units":[""]}):
+            with self.subTest(incomplete=incomplete), self.assertRaises(ValueError):
+                candidate.verify_result(inc,record,token,binary,snap,failed | incomplete,plan)
+        with self.assertRaises(ValueError):
+            candidate.verify_result(inc,record,token,binary,failed,failed,plan)
+        with self.assertRaises(ValueError):
+            candidate.verify_result(inc,record | {"restored":mode},token,binary,snap,failed,plan)
+        guard = dict(path=inc["path"], parents={"/etc": 1000}, result=dict(rc=1, out="",
+                     err="sc: refusing to restore into /etc (owner uid 1000, not root); see it with: sc cat abc123\n"))
+        refused = record | dict(restore_receipt=None, restore_refusal=guard, restored=mode)
+        observed_plan = plan | dict(nonroot_parents={"/etc": 1000})
+        row = candidate.verify_result(inc,refused,token,binary,snap,snap,observed_plan)
+        with self.assertRaises(ValueError):
+            candidate.verify_result(inc,refused,token,binary,snap,failed,observed_plan)
+        self.assertEqual(row["surfaces"], result["surfaces"] | {"restore": {"outcome":"refused", "asked":False}})
+        for bad in (dict(restored=stock), dict(restore_asked=True), dict(restore_receipt=record["restore_receipt"]),
+                    dict(restore_refusal=guard | {"path":"/etc/unrelated"}), dict(stock_id="abc124")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                candidate.verify_result(inc,refused|bad,token,binary,snap,snap,observed_plan)
+        for owners in ({}, {"/etc":0}, {"/etc":1001}, {"/etc":True}, {"/etc":1000,"/":1001}):
+            with self.subTest(owners=owners), self.assertRaises(ValueError):
+                candidate.verify_result(inc,refused|{"restore_refusal":guard | {"parents":owners}},
+                                        token,binary,snap,snap,plan | {"nonroot_parents":owners})
+        with self.assertRaises(ValueError):
+            candidate.verify_result(inc,refused,token,binary,snap,snap,plan)
         for bad in (dict(candidate=stock),dict(stock_id="123abc"),dict(journal=[]),dict(changed_lines=[1]),
                     dict(restore_asked="false")):
             with self.assertRaises(ValueError):

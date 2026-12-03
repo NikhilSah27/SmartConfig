@@ -15,6 +15,7 @@ import time
 import zipfile
 
 import eval_candidate_guest as observer
+from eval_truth import healthy_control
 import health
 import incidents
 import oracle
@@ -34,12 +35,16 @@ def write(path, data):
     tmp.replace(path)
 
 
-def verify_identity(record, challenge, binary, before, after):
+def verify_identity(record, challenge, binary, before, after, *, allow_failed_units=False):
     require(record["challenge"]==challenge and record["checker_sha256"]==binary
             and record["boot_id"]==before["boot_id"]==after["boot_id"],"challenge, candidate or boot mismatch")
-    require(before.get("run") and before["run"]==after["run"] and health.compare(before,after)["status"]=="healthy"
-            and all(s["ssh"]=="connected" and s["sudo"]=="ok" and s["sudo_warning"] is False
-                    and s["failed_units"]==[] for s in (before,after)), "missing healthy guest controls")
+    require(healthy_control(before) and after.get("run") == before["run"]
+            and after.get("ssh") == "connected" and after.get("sudo") == "ok"
+            and after.get("sudo_warning") is False and health.complete_units(after),
+            "missing complete guest health controls")
+    failures = after["failed_units"]
+    require(not failures or allow_failed_units, "guest has failed units")
+    return not failures
 
 
 def added(path,before,after):
@@ -58,10 +63,11 @@ def added(path,before,after):
 
 
 def verify_result(inc,record,challenge,binary,before,after,plan):
-    verify_identity(record,challenge,binary,before,after)
+    healthy = verify_identity(record, challenge, binary, before, after,
+                              allow_failed_units="restore_refusal" not in record)
     require(record["id"]==inc["id"] and record["incident_hash"]==incidents.content_hash(inc)
             and record["unit"]=="sc-eval-"+challenge+".service", "incident or unit mismatch")
-    require(record["restored"]==record["stock"]!=record["candidate"] and record["live_before"]==record["live_after"]
+    require(record["stock"]!=record["candidate"] and record["live_before"]==record["live_after"]
             and record["free_bytes"]>=256*1024**2 and record["watcher_pid"]>1, "missing recovery or watcher evidence")
     require(all(re.fullmatch("[0-9a-f]{6}",record[k]) for k in ("stock_id","auto_id"))
             and record["stock_id"]!=record["auto_id"],"missing distinct store versions")
@@ -77,7 +83,18 @@ def verify_result(inc,record,challenge,binary,before,after,plan):
         require(record["stock"]==record["live_before"] and record["stock"]["sha256"]!=record["candidate"]["sha256"]
                 and record["edit"]["decision"] in ("refused","saved"), "invalid content edit")
     event="changed" if kind=="content" else f"mode {record['stock']['mode']:04o}->{record['candidate']['mode']:04o}"
-    require(record["restore_receipt"]==f"restored {inc['path']} from {record['stock_id']}", "incorrect stock restore receipt")
+    if "restore_refusal" in record:
+        guard = record["restore_refusal"]
+        observer.verify_ownership_refusal(Path(inc["path"]), record["stock_id"], guard)
+        require(guard["parents"] == plan.get("nonroot_parents") and record["restored"] == record["candidate"]
+                and record["restore_asked"] is False and record["restore_receipt"] is None,
+                "uncorroborated final restore refusal")
+        restoration = dict(outcome="refused", asked=False)
+    else:
+        require(record["restored"] == record["stock"]
+                and record["restore_receipt"] == f"restored {inc['path']} from {record['stock_id']}",
+                "incorrect stock restore receipt or state")
+        restoration = dict(asked=record["restore_asked"], healthy=healthy)
     require(record["watcher_event"]==event and type(record["restore_asked"]) is bool,"incorrect watcher event or restore decision")
     if record["edit"] is not None:
         for f in record["edit"]["added"]:
@@ -88,7 +105,7 @@ def verify_result(inc,record,challenge,binary,before,after,plan):
                 for f in record["edit"]["added"]),"editor decision differs from added findings")
     surfaces=dict(check=dict(added=added(inc["path"],record["before"],record["after"])),
                   scd=dict(recorded=True,added=record["watcher_added"]),
-                  restore=dict(asked=record["restore_asked"],healthy=True))
+                  restore=restoration)
     if record["edit"] is not None:
         surfaces["edit"]=record["edit"]
     require(set(surfaces)==set(incidents.surfaces(inc)),"applicable surface missing")
@@ -154,7 +171,7 @@ def fresh_guest(mode,conf,dest):
             child.wait(timeout=120)
 
 
-def collect(state,password,deb,package,catalogue,selected,permitted,facts,dest):
+def collect(state,password,deb,package,catalogue,selected,permitted,facts,dest,results=None):
     token=secrets.token_hex(16)
     remote="/var/tmp/sc-eval-"+token
     def admin(script,timeout=90):
@@ -172,7 +189,8 @@ def collect(state,password,deb,package,catalogue,selected,permitted,facts,dest):
         # Copy into a root-owned directory before checking or executing.
         admin(f"install -m 0600 {upload} {remote}/{name}; rm -f {upload}; "
               f"echo '{vm.sha256_file(p)}  {remote}/{name}' | sha256sum --check --status")
-    results=[]
+    if results is None:
+        results = []
     with tempfile.TemporaryDirectory() as td:
         work=Path(td)
         runner=work/"observer.pyz"
@@ -214,8 +232,10 @@ def collect(state,password,deb,package,catalogue,selected,permitted,facts,dest):
                 require(plan==json.loads(admin(plan_cmd)),"operational guest stock changed")
                 row=verify_result(inc,record,challenge,package["binary"],before,after,plan)
                 write(case/"observation.json",dict(observation=record,plan=plan,before=before,after=after))
+                write(dest/"results.json", [*results, row])
                 results.append(row)
-                write(dest/"results.json",results)
+                if row["surfaces"]["restore"].get("healthy") is False:
+                    break
         finally:
             admin(f"rm -f {remote}/candidate.deb {remote}/observer.pyz {remote}/request.json; rmdir {remote}")
     return results
@@ -235,6 +255,8 @@ def main(argv=None):
     args.signoff.mkdir(parents=True,exist_ok=True)
     dest=Path(tempfile.mkdtemp(prefix="eval-candidate-"+head[:12]+"-",dir=args.signoff))
     summary=dict(head=head,status="INCONCLUSIVE",mode=args.mode)
+    results = []
+    final_revision_verified = None
     try:
         catalogue=incidents.load_all(str(root))
         conf=vm.load_conf()
@@ -252,19 +274,28 @@ def main(argv=None):
             shutil.copyfile(args.deb,staged)
             package=package_info(staged,work,head)
             summary["package"]=package
-            with fresh_guest(args.mode,conf,dest) as (state,password):
-                results=collect(state,password,staged,package,catalogue,selected,permitted,guest["facts"],dest)
-        require(vm.git_head()==(head,head[:7],False),"candidate revision changed during capture")
+            try:
+                with fresh_guest(args.mode,conf,dest) as (state,password):
+                    collect(state,password,staged,package,catalogue,selected,permitted,guest["facts"],dest,results)
+            finally:
+                final_revision_verified = vm.git_head() == (head, head[:7], False)
+        require(final_revision_verified,"candidate revision changed during capture")
         scored=score.score(catalogue,labels,results)
         write(dest/"results.json",results)
         write(dest/"score.json",scored)
-        pending=sorted(set(i["id"] for i in catalogue)-set(r["id"] for r in results))
-        summary.update(status=catalogue_verdict(scored),measured=len(results),pending=pending,
-                       unsupported=sorted(i["id"] for i in catalogue if i["id"] not in permitted),
-                       requested_unmeasured=sorted(selected-set(r["id"] for r in results)))
-        summary["requested_complete"]=len(results)==len(selected)
+        summary["status"] = catalogue_verdict(scored)
     except (OSError,ValueError,KeyError,TypeError,vm.LabError,subprocess.SubprocessError,KeyboardInterrupt) as exc:
         summary["reason"]=str(exc) or type(exc).__name__
+    if "requested" in summary:
+        measured = {row["id"] for row in results}
+        if summary["status"] == "INCONCLUSIVE":
+            summary["checkpointed"] = sorted(measured)
+            summary["final_revision_verified"] = final_revision_verified
+        catalogue_ids = {inc["id"] for inc in catalogue}
+        summary.update(measured=len(measured), pending=sorted(catalogue_ids - measured),
+                       unsupported=sorted(catalogue_ids - permitted.keys()),
+                       requested_unmeasured=sorted(selected - measured),
+                       requested_complete=selected == measured)
     write(dest/"summary.json",summary)
     print(f"{summary['status']} {dest/'summary.json'}")
     # Full sign-off cannot pass while any catalogue surface is pending.
