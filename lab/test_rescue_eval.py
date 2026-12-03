@@ -17,6 +17,13 @@ class RescueEvaluationTest(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 rescue_eval.repair_commands(block[:3] + [changed] + block[4:], "/boot/grub/grub.cfg", "abcdef")
 
+    def test_changed_file_list_without_restore_section(self):
+        path = "/boot/grub/grub.cfg"
+        lines = ["Changed since the last healthy boot, worst first:",
+                 f"662cf3 12-03 13:18  no problem found  {path}"]
+        with self.assertRaisesRegex(ValueError, "expected one restore section, found 0"):
+            rescue_eval.repair_commands(lines, path, "abcdef")
+
     def test_shared_root_limit_requires_exact_effective_root_and_diagnostic(self):
         cmd = "BOOT_IMAGE=/vmlinuz root=UUID=good root=UUID=bad ro fstab=no systemd.unit=rescue.target"
         text = "ALERT!  UUID=bad does not exist.  Dropping to a shell!\n(initramfs) "

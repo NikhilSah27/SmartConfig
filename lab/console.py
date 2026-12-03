@@ -312,7 +312,7 @@ def parse_menu(lines):
     """The GRUB menu after the last "GNU GRUB  version" in lines (a list,
     or text): serial text, where every redraw adds lines (the newest "*"
     line is the highlight), or vgatext() rows. The entries are those drawn
-    before the countdown line, so a duplicate title shows. None if no
+    in the initial menu, so a duplicate title shows. None if no
     menu header is there."""
     if isinstance(lines, str):
         lines = lines.split("\n")
@@ -328,7 +328,15 @@ def parse_menu(lines):
     countdown = None
     grub = gone = False
     initial = True
-    for line in lines[hdr[0] + 1:]:
+    entry_width = 0
+    for i in range(hdr[0] + 1, len(lines)):
+        line = lines[i]
+        # A serial menu without a countdown clears two full-width footer
+        # rows after painting its narrower option slots. Later rows repaint
+        # the highlight and must not add another copy of each title.
+        if (initial and entries and len(line) > entry_width and line.isspace()
+                and line == lines[i - 1]):
+            initial = False
         if GONE.match(line):
             gone = True
             break
@@ -347,6 +355,7 @@ def parse_menu(lines):
         star, title = m.groups()
         if initial:
             entries.append(title)
+            entry_width = max(entry_width, len(line))
         if star == "*":
             sel = title
     selected = entries.index(sel) if sel in entries else None

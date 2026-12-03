@@ -69,8 +69,11 @@ def repair_commands(lines, path, good):
     # Only execute the known stock restore recipe. A syntactically valid
     # instruction about another row or file does not recover this incident.
     heading = f"To put {path} back:"
-    if lines.count(heading) != 1 or not re.fullmatch(r"[0-9a-f]{6}", good):
-        raise ValueError("report did not identify the incident file")
+    sections = lines.count(heading)
+    if sections != 1:
+        raise ValueError(f"{path}: expected one restore section, found {sections}")
+    if not re.fullmatch(r"[0-9a-f]{6}", good):
+        raise ValueError("invalid stock version ID")
     got = e2e.undo_commands(lines[lines.index(heading):])
     expected = ["mount -o remount,rw /"]
     if path == "/boot/grub/grub.cfg":

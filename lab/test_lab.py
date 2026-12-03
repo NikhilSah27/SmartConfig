@@ -754,6 +754,27 @@ class TestMenu(unittest.TestCase):
         menu = console.parse_menu(cleaned("q5-menu-rescue.raw"))
         self.assertEqual((menu.selected, menu.gone), (3, True))
 
+    def test_serial_menu_without_countdown_keeps_the_initial_entries(self):
+        target = "SmartConfig rescue"
+        # GRUB paints each option in a 76-column slot, clears two
+        # full-width footer rows, then repaints the old and new selection.
+        def row(title):
+            return title.ljust(76)
+
+        initial = ["GNU GRUB  version 2.12", row("*Ubuntu"), row(" " + target)]
+        footer = [" " * 79, " " * 79]
+        redraw = [row(" Ubuntu"), row("*" + target)]
+        menu = console.parse_menu(initial + footer + redraw)
+        self.assertEqual(menu.entries, ["Ubuntu", target])
+        self.assertEqual((menu.selected, menu.countdown), (1, None))
+
+        # Blank option slots have the same width as titles. Genuine duplicate
+        # titles in the initial drawing must still prevent pressing Enter.
+        duplicate = initial + [row(""), row(""), row(" " + target)]
+        menu = console.parse_menu(duplicate + footer + redraw)
+        with self.assertRaisesRegex(console.MenuError, "2 menu entries"):
+            console.pick(target, lambda: menu, lambda key: self.fail(key))
+
     def test_ctrl_n_capture(self):
         menu = console.parse_menu(cleaned("s2-uefi-menu-ctrln.raw"))
         self.assertEqual(len(menu.entries), 4)
