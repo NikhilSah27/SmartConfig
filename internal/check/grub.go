@@ -13,6 +13,9 @@ import (
 
 func init() {
 	rules = append(rules,
+		Rule{"grub-cmdline-root", Blocker, `The Linux command line names a root filesystem UUID missing from the
+local disks. The kernel cannot mount that root. Verify it with lsblk -f,
+correct root=, and rebuild the menu after editing GRUB defaults.`},
 		Rule{"grub-default-syntax", Blocker, `update-grub reads /etc/default/grub, then grub.d/*.cfg there, as shell,
 and this line is not valid shell: update-grub stops with an error, or
 writes a grub.cfg with the wrong settings, which shows at the next boot.
@@ -61,6 +64,9 @@ func checkShSyntax(ctx context.Context, c *Checks, in input) ([]Finding, []strin
 	}
 	if res.Exit != 0 && len(out) == 0 {
 		return nil, append(notes, fmt.Sprintf("sh could not check the file (exit %d, no message)", res.Exit)), nil
+	}
+	if res.Exit == 0 && len(out) == 0 {
+		out = checkGrubRoot(in)
 	}
 	return out, notes, nil
 }
@@ -263,5 +269,5 @@ func checkGrubCfg(ctx context.Context, c *Checks, in input) ([]Finding, []string
 		}
 		return nil, append(notes, note), nil
 	}
-	return nil, notes, nil
+	return checkGrubRoot(in), notes, nil
 }
