@@ -123,8 +123,8 @@ def catalogue_verdict(scored):
     return "PASS"
 
 
-def package_info(deb,work,head):
-    current=Path(vm.REPO)/"bin/sc"
+def package_info(deb,work,head,source=None):
+    current=Path(source or vm.REPO)/"bin/sc"
     require(current.is_file(),"make build and make deb for this candidate first")
     subprocess.run(["dpkg-deb","-x",deb,work/"package"],check=True,capture_output=True,timeout=90)
     pkg=work/"package"
