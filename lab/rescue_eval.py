@@ -95,6 +95,78 @@ def hidden_menu_evidence(text):
     return observations[-1].get("timeout") == "0" or observations[-1].get("style") == "hidden"
 
 
+def bios_screens(run, attempt):
+    if not attempt.vga or attempt.vga.error:
+        raise vm.LabError("BIOS VGA observation unavailable")
+    # Mux marks are rounded to hundredths. Require a whole poll beyond the
+    # last possible reset time, including chained firmware resets.
+    return attempt.vga.since(run.mux.t0 + attempt.mark.t + 0.005)
+
+
+def bios_hidden_menu(serial, screens):
+    """Return the saved firmware frame that explains an input-free Linux start."""
+    if (len(boot_assess.KERNEL_START.findall(serial)) != 1
+            or any(console.HEADER.search(row) for _, rows in screens for row in rows)):
+        return None
+    witness = None
+    for name, rows in screens:
+        text = "\n".join(rows)
+        # These lab BIOS frames retain SeaBIOS and its hard-disk launch above
+        # the GRUB echoes. Both phases must be complete on the same screen.
+        if not text.startswith("SeaBIOS (version ") or "Booting from Hard Disk..." not in rows:
+            continue
+        before_linux = boot_assess.KERNEL_START.split(text, maxsplit=1)[0]
+        pre = re.search(r"^sclab: pre platform=pc pending=\[(?:1)?\] recordfail=\[(1?)\] "
+                        r"timeout=\[\d+\] style=\[(?:hidden|menu|countdown)?\]$", before_linux, re.M)
+        if not pre:
+            continue
+        post = re.search(r"^sclab: post timeout=\[(-?\d+)\] style=\[(\w*)\]$", before_linux[pre.end():], re.M)
+        if not post:
+            continue
+        if post[1] != "0" or not (post[2] == "hidden" or (post[2] == "" and pre[1] == "1")):
+            return None
+        witness = name
+    return witness
+
+
+COMPLETE_CHALLENGE = re.compile(r"^Give root password for maintenance *\n"
+                                r"\(or press Control-D to continue\): *(?:$|\n)", re.M)
+EMERGENCY_TARGET = re.compile(r"^\[\s*OK\s*\] Reached target emergency\.target - Emergency Mode\.$", re.M)
+VGA_LOGIN = re.compile(r"^sclab login:(?: |$)", re.M)
+VGA_REPORT = re.compile(r"^(?:sclab login: )?This boot: +([a-f0-9]{8}) \(emergency\), root read-(?:only|write)$", re.M)
+
+
+def mixed_mount_evidence(serial, screens, cause):
+    """Identify the S4 mount failure when getty and emergency share the console."""
+    kernels = list(boot_assess.KERNEL_START.finditer(serial))
+    if len(kernels) != 1 or cause not in ("/boot", "/data"):
+        return None
+    # Attribute the failure only to systemd messages before any serial prompt.
+    early = serial[kernels[0].end():]
+    for prompt in (boot_assess.LOGIN, boot_assess.MAINTENANCE, boot_assess.INIT, boot_assess.GRUB):
+        hit = prompt.search(early)
+        if hit:
+            early = early[:hit.start()]
+    mount = next((m for m in boot_assess.MOUNT_FAILURE.finditer(early)
+                  if boot_assess.names_cause(m[1], cause)), None)
+    local = boot_assess.LOCAL_FS.search(early, mount.end()) if mount else None
+    if not local or not EMERGENCY_TARGET.search(early, local.end()):
+        return None
+    for name, rows in reversed(screens):
+        text = "\n".join(rows)
+        report = VGA_REPORT.search(text)
+        if report and VGA_LOGIN.search(text):
+            if COMPLETE_CHALLENGE.search(text, report.end()):
+                challenge = "vga"
+            elif COMPLETE_CHALLENGE.search(serial, kernels[0].end()):
+                challenge = "serial"
+            else:
+                continue
+            return dict(failed_endpoint="mount failure with concurrent login", diagnostic=mount[0],
+                        endpoint_screen=name, emergency_boot_prefix=report[1], maintenance_console=challenge)
+    return None
+
+
 def shared_root_limit(cmdline, text, wrong_uuid):
     roots = [arg for arg in cmdline.split() if arg.startswith("root=")]
     if roots[-1:] != ["root=UUID=" + wrong_uuid] or not {"fstab=no", "systemd.unit=rescue.target"} <= set(cmdline.split()):
@@ -173,17 +245,25 @@ class RescueRun(e2e.E2E):
             end = time.monotonic() + self.left(self.b("BUDGET_MENU"))
             observed_at = None
             while time.monotonic() < end:
-                text = self.text(a) if self.uefi else "\n".join(a.vga.all_rows())
-                menu = console.parse_menu(text)
-                if (menu and menu.selected is not None and menu.entries[menu.selected] == "Ubuntu"
-                        and re.search(r"error: syntax error\.", text) and not menu.grub_prompt and not menu.gone):
+                serial = self.text(a)
+                if (self.unexpected(a) or len(self.mux.gaps) != gaps or self.mux.inputs(a.mark.inp)
+                        or re.search(e2e.LINUX_RX, serial)):
+                    raise vm.LabError("unattended damaged menu was not continuously observed")
+                if self.uefi:
+                    menu = console.parse_menu(serial)
+                    syntax = "error: syntax error." in serial
+                else:
+                    frames = bios_screens(self, a)
+                    menu = console.parse_menu(frames[-1][1]) if frames else None
+                    syntax = any("error: syntax error." in row for _, rows in frames for row in rows)
+                if (syntax and menu and menu.selected is not None and menu.entries[menu.selected] == "Ubuntu"
+                        and not menu.grub_prompt and not menu.gone):
                     if observed_at is None:
                         observed_at = time.monotonic()
                     if time.monotonic() - observed_at >= 35:
                         break
-                if (self.unexpected(a) or len(self.mux.gaps) != gaps or self.mux.inputs(a.mark.inp)
-                        or re.search(e2e.LINUX_RX, self.text(a))):
-                    raise vm.LabError("unattended damaged menu was not continuously observed")
+                else:
+                    observed_at = None
                 self.mux.wait(self.mux.size(), 1)
             else:
                 raise vm.LabError("incomplete damaged-menu observation")
@@ -194,10 +274,31 @@ class RescueRun(e2e.E2E):
         if hit is None or self.mux.inputs(a.mark.inp) or len(self.mux.gaps) != gaps:
             raise vm.LabError("failed boot lacks an uninterrupted, input-free recording")
         cause = {"fstab-uuid-one-char": "/data", "fstab-wrong-type": "/boot"}.get(self.ident, self.wrong_uuid)
+        wanted = "emergency" if self.path == "/etc/fstab" else "initramfs"
+        if not self.uefi and wanted == "emergency":
+            # getty, the report and sulogin can write concurrently. Allow the
+            # current prompt and the VGA poll to finish without sending input.
+            deadline = time.monotonic() + self.left(e2e.REPORT_WAIT)
+            while time.monotonic() < deadline:
+                size = self.mux.size()
+                if self.unexpected(a) or self.mux.inputs(a.mark.inp) or len(self.mux.gaps) != gaps:
+                    raise vm.LabError("interrupted BIOS mount-failure observation")
+                text = self.text(a)
+                frames = bios_screens(self, a)
+                mixed = mixed_mount_evidence(text, frames, cause)
+                if mixed:
+                    self.evidence.update(mixed)
+                    return
+                competing = (boot_assess.TARGET.search(text) or re.search(e2e.LOGIN_RX, text)
+                             or any(VGA_LOGIN.search(row) for _, rows in frames for row in rows))
+                if not competing and COMPLETE_CHALLENGE.search(text):
+                    break
+                self.mux.wait(size, .25)
+            else:
+                raise vm.LabError("no confirmed BIOS maintenance challenge and mount-failure endpoint")
         text = self.text(a)
         endpoint, diagnostic = boot_assess.observed_end(
             dict(console=text, retry=None, journal={"status": "absent"}), cause, self.path.endswith("grub.cfg"))
-        wanted = "emergency" if self.path == "/etc/fstab" else "initramfs"
         if endpoint != wanted:
             raise vm.LabError(f"expected {wanted}, observed {endpoint}")
         self.evidence.update(failed_endpoint=endpoint, diagnostic=diagnostic)
@@ -210,14 +311,20 @@ class RescueRun(e2e.E2E):
         while time.monotonic() < deadline:
             if self.unexpected(a) or len(self.mux.gaps) != gaps:
                 raise vm.LabError("rescue menu observation interrupted")
-            text = self.text(a) if self.uefi else "\n".join(a.vga.all_rows())
-            menu = console.parse_menu(text)
+            serial = self.text(a)
+            frames = [] if self.uefi else bios_screens(self, a)
+            if re.search(e2e.LINUX_RX, serial):
+                if not self.mux.inputs(a.mark.inp):
+                    if self.uefi and hidden_menu_evidence(serial):
+                        raise ProductFailure("after the failed boot GRUB hid the menu and began Linux unattended")
+                    screen = bios_hidden_menu(serial, frames) if not self.uefi else None
+                    if screen:
+                        self.evidence["menu_decision_screen"] = screen
+                        raise ProductFailure("after the failed boot GRUB hid the menu and began Linux unattended")
+                raise vm.LabError("kernel started before an actionable rescue menu was observed")
+            menu = console.parse_menu(serial if self.uefi else (frames[-1][1] if frames else []))
             if menu and menu.selected is not None and not menu.gone and not menu.grub_prompt and e2e.RESCUE_TITLE in menu.entries:
                 break
-            if re.search(e2e.LINUX_RX, self.text(a)):
-                if self.uefi and hidden_menu_evidence(text) and not self.mux.inputs(a.mark.inp):
-                    raise ProductFailure("after the failed boot GRUB hid the menu and began Linux unattended")
-                raise vm.LabError("kernel started before an actionable rescue menu was observed")
             self.mux.wait(self.mux.size(), .1)
         else:
             raise vm.LabError("no confirmed rescue entry in the current menu")

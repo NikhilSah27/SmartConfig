@@ -1279,6 +1279,12 @@ class VgaWatch:
         with self._lock:
             return [r for _, rows, _, _ in self.screens for r in rows]
 
+    def since(self, start):
+        """Saved changes whose preceding poll also began after the boot boundary."""
+        with self._lock:
+            return [(os.path.basename(path), rows) for _, rows, path, before in self.screens
+                    if path and before is not None and before >= start]
+
     def files(self):
         with self._lock:
             names = [os.path.basename(p) for _, _, p, _ in self.screens if p]

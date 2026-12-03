@@ -69,6 +69,7 @@ class RescueEvaluationTest(unittest.TestCase):
         driver.mux.gaps = []
         driver.unexpected.return_value = None
         driver.left.return_value = 10
+        driver.text.return_value = ""
         driver.ident = "fstab-uuid-one-char"
         driver.good = "abcdef"
         driver.path = "/etc/fstab"
@@ -97,6 +98,84 @@ class RescueEvaluationTest(unittest.TestCase):
         self.assertFalse(rescue_eval.hidden_menu_evidence(kernel + observer))
         self.assertFalse(rescue_eval.hidden_menu_evidence(observer.replace("timeout=[0] style=[hidden]",
                                                                          "timeout=[30] style=[menu]") + kernel))
+
+    def test_bios_frames_exclude_polls_overlapping_reset(self):
+        watch = rescue_eval.e2e.VgaWatch(None, "")
+        watch.screens = [(99, ["old"], "one", None), (101, ["stale"], "two", 99),
+                         (103, ["new"], "three", 102)]
+        self.assertEqual(watch.since(100), [("three", ["new"])])
+
+    def test_bios_unattended_boot_needs_complete_pc_decision_and_one_kernel(self):
+        pre = "sclab: pre platform=pc pending=[] recordfail=[1] timeout=[0] style=[]"
+        post = "sclab: post timeout=[0] style=[]"
+        firmware = ["SeaBIOS (version 1.16.3)", "Booting from Hard Disk..."]
+        kernel = "[    0.000000] Linux version 6.8.0"
+        frame = ("screen.bin", firmware + [pre, post])
+        # A mark may divide two serial writes on one timestamped line.
+        self.assertEqual(rescue_eval.bios_hidden_menu(kernel, [frame]), "screen.bin")
+        for serial, frames in (
+                ("", [frame]), (kernel + "\n" + kernel, [frame]), ("chat: " + kernel, [frame]),
+                (kernel, [("a", firmware + [pre]), ("b", [post])]),
+                (kernel, [("a", [pre, post])]),
+                (kernel, [("a", firmware + [pre.replace("=pc", "=efi"), post])]),
+                (kernel, [("a", firmware + [pre, "sclab: post timeout=[0]"])]),
+                (kernel, [("a", firmware + [pre, post.replace("[0]", "[30]")])]),
+                (kernel, [("a", ["GNU GRUB  version 2.12"]), frame])):
+            with self.subTest(serial=serial, frames=frames):
+                self.assertIsNone(rescue_eval.bios_hidden_menu(serial, frames))
+
+    def test_bios_mixed_mount_failure_requires_independent_target_and_challenge(self):
+        kernel = "[    0.000000] Linux version 6.8.0"
+        mount = "[DEPEND] Dependency failed for data.mount - /data."
+        local = "[DEPEND] Dependency failed for local-fs.target - Local File Systems."
+        emerg = "[  OK  ] Reached target emergency.target - Emergency Mode."
+        mode = "This boot:     8You are in emergency mode. After logging in,"
+        prompt = ["Give root password for maintenance", "(or press Control-D to continue):"]
+        report = "sclab login: This boot:     8bc9eeee (emergency), root read-write"
+        screen = ("vga.bin", [report, *prompt])
+        serial = "\n".join((kernel, mount, local, emerg, mode))
+        result = rescue_eval.mixed_mount_evidence(serial, [screen], "/data")
+        self.assertEqual(result["failed_endpoint"], "mount failure with concurrent login")
+        self.assertEqual(result["diagnostic"], mount)
+        self.assertEqual(result["endpoint_screen"], "vga.bin")
+        # A later poll may still be drawing the VGA prompt when the complete
+        # challenge is already present on serial.
+        partial = [("vga.bin", [report, "Give"])]
+        self.assertIsNotNone(rescue_eval.mixed_mount_evidence(serial + "\n" + "\n".join(prompt), partial, "/data"))
+        for text, frames in (
+                (serial.replace("/data.", "/other."), [screen]), (serial.replace(local, ""), [screen]),
+                (serial.replace(emerg, ""), [screen]), (serial.replace(kernel, ""), [screen]),
+                (serial + "\n" + kernel, [screen]), (serial.replace(mount, "sclab login: \n" + mount), [screen]),
+                (serial.replace(mount, "(initramfs) \n" + mount), [screen]),
+                (serial, partial), (serial, [("vga.bin", [report, "output " + prompt[0], prompt[1]])]),
+                (serial, [("vga.bin", ["sclab login:", *prompt])])):
+            with self.subTest(text=text, frames=frames):
+                self.assertIsNone(rescue_eval.mixed_mount_evidence(text, frames, "/data"))
+
+    def test_recovery_rejects_unattended_bios_kernel_before_acting_on_stale_menu(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        driver = Mock()
+        driver.uefi = False
+        driver.left.return_value = 10
+        driver.unexpected.return_value = None
+        driver.mux.gaps = []
+        driver.mux.t0 = 10
+        driver.mux.inputs.return_value = []
+        driver.text.return_value = "[    0.000000] Linux version 6.8.0"
+        driver.evidence = {}
+        frame = ["SeaBIOS (version 1.16.3)", "Booting from Hard Disk...",
+                 "sclab: pre platform=pc pending=[] recordfail=[1] timeout=[0] style=[]",
+                 "sclab: post timeout=[0] style=[]"]
+        watch = Mock(error=None)
+        watch.all_rows.return_value = ["GNU GRUB  version 2.12", "*Ubuntu", " SmartConfig rescue"]
+        watch.since.return_value = [("firmware.bin", frame)]
+        attempt = SimpleNamespace(mark=SimpleNamespace(txt=0, inp=0, t=5), vga=watch)
+        with self.assertRaisesRegex(rescue_eval.ProductFailure, "began Linux unattended"):
+            rescue_eval.RescueRun.recovery(driver, attempt)
+        self.assertEqual(driver.evidence["menu_decision_screen"], "firmware.bin")
+        driver.pick.assert_not_called()
 
     def test_unrelated_refreeze_preserves_rescue_set_but_changes_provenance(self):
         import json
