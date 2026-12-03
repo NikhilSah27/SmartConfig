@@ -70,7 +70,9 @@ func newStatusCmd() *cobra.Command {
 failed since, and list each recorded file that changed since that boot,
 newest first, with the worst problem its change added. For the newest
 change that added a blocker or an error, it gives the commands that put
-the file back as it was. Exit status 2 when a boot failed since the last
+the file back as it was. In rescue mode, if GRUB menu syntax could not
+be checked and the menu changed, it can also show how to restore the
+version recorded at a healthy boot. Exit status 2 when a boot failed since the last
 healthy one or a change added a blocker or an error.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error { return runStatus(cmd, console) },
@@ -491,6 +493,7 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		c.Run.Dirs = []string{}
 	}
 	var worst check.Severity
+	var menuUndo *entry
 	for i := range entries {
 		e := &entries[i]
 		// Compared with the version at the line: the last healthy boot's,
@@ -510,11 +513,21 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		if err != nil {
 			return err
 		}
+		atHealthyBoot := bounded && e.before != nil
 		if e.before == nil && (o.Kind == store.KindDeleted || o.RowID != e.row.RowID) {
 			e.before = &o.Change
 		}
 		e.problem, e.sev = statusProblem(ctx, c, s, e.row, e.before)
 		worst = max(worst, e.sev)
+		// A broken menu can stop GRUB before Linux records a failed boot.
+		// Offer its saved version as an option only when its bytes changed
+		// since a healthy boot and we can actually read the old content.
+		if mode == "rescue" && e.row.Path == "/boot/grub/grub.cfg" && e.problem == menuSyntaxUnchecked &&
+			atHealthyBoot && e.before.Kind == store.KindFile && e.before.Blob != e.row.Blob {
+			if _, err := s.Blob(e.before.Blob); err == nil {
+				menuUndo = e
+			}
+		}
 	}
 	// The undo is for the newest change that added a blocker, else the
 	// newest that added an error: a newer error must not take the undo
@@ -524,6 +537,10 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		if entries[i].sev >= check.Error && (undo == nil || entries[i].sev > undo.sev) {
 			undo = &entries[i]
 		}
+	}
+
+	if undo == nil {
+		undo = menuUndo
 	}
 
 	// The menu flag is still set, so the next boot shows the menu, when a
@@ -537,14 +554,21 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 			menuSet = true
 		}
 	}
+	writeUndo := func(w io.Writer) {
+		if undo == nil {
+			return
+		}
+		if undo == menuUndo {
+			fmt.Fprintln(w, "\nIf the GRUB menu failed, you can restore its earlier version.")
+		}
+		statusUndo(w, c, *undo, during, mode, ro, console, menuSet)
+	}
 	if console {
 		// Worst first, so what matters is on screen; then newest first.
 		shown := append([]entry(nil), entries...)
 		sort.SliceStable(shown, func(i, j int) bool { return shown[i].sev > shown[j].sev })
 		var undoText bytes.Buffer
-		if undo != nil {
-			statusUndo(&undoText, c, *undo, during, mode, ro, console, menuSet)
-		}
+		writeUndo(&undoText)
 		title := fmt.Sprintf("\nChanged since %s, worst first:\n", since)
 		switch {
 		case !bounded && bootsErr != nil:
@@ -597,9 +621,7 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		}
 		tw.Flush()
 	}
-	if undo != nil {
-		statusUndo(out, c, *undo, during, mode, ro, console, menuSet)
-	}
+	writeUndo(out)
 	return exit(worst)
 }
 
@@ -640,6 +662,8 @@ func healthyLine(boots []boot.Boot, li int) (boot.Boot, bool) {
 	}
 	return boot.Boot{}, false
 }
+
+const menuSyntaxUnchecked = "menu syntax unchecked"
 
 // statusProblem is the PROBLEM column of a changed path: for a file with
 // a checker, the worst finding its change added, as sc edit judges an
@@ -703,6 +727,8 @@ func statusProblem(ctx context.Context, c *check.Checks, s *store.Store, r store
 		switch {
 		case rep.Unchecked:
 			return "not checked", 0
+		case checker == "grubcfg" && len(rep.Notes) > 0:
+			return menuSyntaxUnchecked, 0
 		case rep.Incomplete:
 			return "not fully checked", 0
 		}

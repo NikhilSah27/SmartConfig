@@ -787,21 +787,81 @@ const (
 	labBadLine = "UUID=3f6c1e2a-9b7d-4c1e-8f2a-5d6e7f8a9b0c /mnt/backup ext4 defaults 0 2\n"
 )
 
-// labRecord records data as /etc/fstab's newest version in the store at
+// labRecord records data as path's newest version in the store at
 // home, as scd would, without the file itself; it returns the row's id.
-func labRecord(t *testing.T, home, data string) string {
+func labRecord(t *testing.T, home, path, data string) string {
 	t.Helper()
 	s, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	res, err := s.Record([]store.Obs{{Path: "/etc/fstab", Origin: store.OriginAuto,
+	res, err := s.Record([]store.Obs{{Path: path, Origin: store.OriginAuto,
 		State: &fsutil.State{Kind: "file", Data: []byte(data), Meta: fsutil.Meta{Mode: 0o644}, Stable: true}}})
 	if err != nil || !res[0].Recorded {
 		t.Fatalf("record: %v %+v", err, res)
 	}
 	return res[0].Change.ID
+}
+
+// The damaged menu can fail before Linux records a failed boot. The rescue
+// console has no syntax validator or mounted /boot, but the store holds the
+// generated menu used at the healthy boot and the subsequent edit.
+func TestStatusConsoleChangedGrubMenu(t *testing.T) {
+	const path = "/boot/grub/grub.cfg"
+	const menu = "if true; then\n  if true; then\n    set timeout=0\n  fi\nfi\n"
+	broken := strings.Replace(menu, "  fi\n", "", 1)
+	for _, tc := range []struct {
+		name, mode                          string
+		healthyMenu, restored, fstabBlocker bool
+		wantMenu                            bool
+	}{
+		{"damaged menu", "rescue", true, false, false, true},
+		{"earlier version first seen after healthy boot", "rescue", false, false, false, false},
+		{"already back to healthy version", "rescue", true, true, false, false},
+		{"another change has a diagnosed blocker", "rescue", true, false, true, false},
+		{"normal boot", "normal", true, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, home := statusEnv(t, "ro systemd.unit="+tc.mode+".target", true)
+			testHookChecks = func(c *check.Checks) { c.Graph = check.DefaultGraph() }
+			fakeMounts(t, labGood, rootMount)
+			var good string
+			if tc.healthyMenu {
+				good = labRecord(t, home, path, menu)
+			}
+			fstabGood := labRecord(t, home, "/etc/fstab", labGood)
+			if err := boot.Record(home, labB1, "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.healthyMenu {
+				labRecord(t, home, path, menu)
+			}
+			if tc.fstabBlocker {
+				labRecord(t, home, "/etc/fstab", labGood+labBadLine)
+			}
+			labRecord(t, home, path, broken)
+			if tc.restored {
+				labRecord(t, home, path, menu)
+			}
+			r := sc(t, "status", "--console")
+			wantCode := 0
+			if tc.fstabBlocker {
+				wantCode = 2
+				if !strings.Contains(r.stdout, "  sc restore "+fstabGood+"\n") {
+					t.Errorf("missing fstab undo:\n%s", r.stdout)
+				}
+			}
+			heading := "To put " + path + " back:\n"
+			if strings.Contains(r.stdout, heading) != tc.wantMenu || r.code != wantCode || r.stderr != "" {
+				t.Fatalf("%+v", r)
+			}
+			if tc.wantMenu && (!strings.Contains(r.stdout, "menu syntax unchecked") ||
+				!strings.Contains(r.stdout, heading+"  mount -o remount,rw /\n  mount /boot\n  sc restore "+good+"\n  sync\n  systemctl daemon-reload\n  systemctl reboot\n")) {
+				t.Errorf("expected the stock menu recipe:\n%s", r.stdout)
+			}
+		})
+	}
 }
 
 // labConsole is sc status --console as the lab's guest prints it from the
@@ -831,10 +891,10 @@ func labConsole(t *testing.T, outcome string) (out string, ids map[string]string
 	testHookChecks = func(c *check.Checks) { hook(c); c.Graph = g }
 
 	t0 := time.Now().Add(-time.Hour)
-	good := labRecord(t, home, labGood)
+	good := labRecord(t, home, "/etc/fstab", labGood)
 	boot.Seen(home, labB1, t0)
 	boot.Record(home, labB1, "ok", t0.Add(2*time.Minute), newestRow(t), "local-fs=active emergency=inactive rescue=inactive failed-units=0")
-	bad := labRecord(t, home, labGood+labBadLine)
+	bad := labRecord(t, home, "/etc/fstab", labGood+labBadLine)
 	boot.Seen(home, labB2, t0.Add(20*time.Minute))
 	switch outcome {
 	case "b":
