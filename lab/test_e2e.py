@@ -274,7 +274,7 @@ systemd.unit=rescue.target SYSTEMD_SULOGIN_FORCE=1
 \tinitrd\t/initrd.img-6.8.0-142-generic
 }
 # SmartConfig: the last boot did not come up healthy, so show the menu.
-if [ "${smartconfig_pending}" = "1" ] ; then
+if [ "${smartconfig_pending}" = "1" -o "${recordfail}" = "1" ] ; then
 \tset timeout_style=menu
 \tif [ "${timeout}" = "0" ] ; then
 \t\tset timeout=30
@@ -1415,24 +1415,14 @@ class TestStall(unittest.TestCase):
         self.assertEqual(dump.count("RIP=000000007e1a2b3c"), 2)
 
     def test_observers_after_a_reset(self):
-        # recordfail=1 after a reset later than GRUB: 00_header sets no
-        # style, and without the flag 42_smartconfig must not either.
         late = console.observer_lines("sclab: pre platform=efi pending=[] recordfail=[1] timeout=[0] style=[]\n"
-                                      "sclab: post timeout=[0] style=[]\n")
+                                      "sclab: post timeout=[30] style=[menu]\n")
         clean = console.observer_lines(PRE_CLEAN + "sclab: post timeout=[0] style=[hidden]\n")
         f = e2e.observer_problems
-        self.assertEqual(f(late, "efi", "", "0", "hidden", "1"), [])
+        self.assertEqual(f(late, "efi", "", "30", "menu", "1"), [])
         self.assertEqual(f(clean, "efi", "", "0", "hidden", ""), [])
-        # After a clean boot a recordfail left set is a lost grubenv write
-        # (the chunk C fault), not a style to make room for.
-        self.assertEqual(f(late, "efi", "", "0", "hidden", ""),
-                         ["pre recordfail=[1], not []", "post style=[], not [hidden]"])
-        self.assertEqual(f(clean, "efi", "", "0", "hidden", "1"),
-                         ["pre recordfail=[], not [1]", "post style=[hidden], not []"])
-        obs = console.observer_lines("sclab: pre platform=efi pending=[] recordfail=[1] timeout=[0] style=[]\n"
-                                     "sclab: post timeout=[30] style=[menu]\n")
-        self.assertEqual(f(obs, "efi", "", "0", "hidden", "1"),
-                         ["post timeout=[30], not [0]", "post style=[menu], not []"])
+        self.assertIn("pre recordfail=[1], not []", f(late, "efi", "", "0", "hidden", ""))
+        self.assertIn("pre recordfail=[], not [1]", f(clean, "efi", "", "30", "menu", "1"))
         # With the flag set recordfail is not held to anything.
         obs = console.observer_lines("sclab: pre platform=efi pending=[1] recordfail=[1] timeout=[0] style=[]\n"
                                      "sclab: post timeout=[30] style=[menu]\n")
@@ -1443,7 +1433,7 @@ class TestStall(unittest.TestCase):
         # after one that was reset in its kernel holds it to 1.
         stale = ("sclab: pre platform=efi pending=[] recordfail=[1] timeout=[0] style=[]\n"
                  "sclab: post timeout=[0] style=[]\n")
-        for late, text, status in ((False, stale, "FAIL"), (True, stale, "PASS"),
+        for late, text, status in ((False, stale, "FAIL"), (True, stale, "FAIL"),
                                    (False, PRE_CLEAN + "sclab: post timeout=[0] style=[hidden]\n", "PASS"),
                                    (True, PRE_CLEAN + "sclab: post timeout=[0] style=[hidden]\n", "FAIL")):
             r = fake_run(self)
@@ -1452,6 +1442,19 @@ class TestStall(unittest.TestCase):
             g = grubenv_g(console.observer_lines(text))
             stops(r.check_decision, "1.1", a, g, False)
             self.assertEqual(r.status("1.1"), status, (late, text))
+
+    def test_late_retry_has_reachable_rescue_menu(self):
+        raw = serialmux.clean(fixture("s2-uefi-menu-ctrln.raw")).decode("utf-8", "surrogateescape")
+        first = raw[:raw.index("29s.")].replace("pending=[1] recordfail=[]", "pending=[] recordfail=[1]")
+        obs = console.observer_lines(first)
+        self.assertEqual(obs[0]["recordfail"], "1")
+        g = grubenv_g(obs, menu=console.parse_menu(first), seen=True)
+        g["menu_lines"] = first.splitlines()
+        r = fake_run(self)
+        a = attempt("1")
+        a.late = True
+        stops(r.check_decision, "1.1", a, g, False)
+        self.assertEqual(r.status("1.1"), "PASS")
 
     def test_boot_marks_a_late_attempt(self):
         # A retry whose attempt had the kernel's first line makes the next
@@ -2844,7 +2847,7 @@ class TestBoot0Faults(FaultCase):
             self.assertIn(old, GRUB_CFG)
             return GRUB_CFG.replace(old, new)
 
-        flag_first = 'if [ "${smartconfig_pending}" = "1" ] ; then\n\tset timeout_style=menu\nfi\n' + GRUB_CFG
+        flag_first = 'if [ "${smartconfig_pending}" = "1" -o "${recordfail}" = "1" ] ; then\n\tset timeout_style=menu\nfi\n' + GRUB_CFG
         for name, kw, said in (
                 ("update-grub did not add the entry", dict(install=INSTALL.replace("Adding SmartConfig", "Skipping")),
                  "update-grub said"),

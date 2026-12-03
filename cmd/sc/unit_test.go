@@ -625,7 +625,7 @@ func TestGrubScript(t *testing.T) {
 		"\tsearch --no-floppy --fs-uuid --set=root BOOTFS\n",
 		"\tlinux\t/boot/vmlinuz-6.8.0-142-generic root=/dev/sda2 net.ifnames=0 console=tty1 nomodeset console=ttyS0 * systemd.mask=grub-initrd-fallback.service ro fstab=no systemd.unit=rescue.target SYSTEMD_SULOGIN_FORCE=1\n",
 		"\tinitrd\t/boot/initrd.img-6.8.0-142-generic\n",
-		"if [ \"${smartconfig_pending}\" = \"1\" ] ; then\n\tset timeout_style=menu\n\tif [ \"${timeout}\" = \"0\" ] ; then\n\t\tset timeout=30\n\tfi\nfi\n",
+		"if [ \"${smartconfig_pending}\" = \"1\" -o \"${recordfail}\" = \"1\" ] ; then\n\tset timeout_style=menu\n\tif [ \"${timeout}\" = \"0\" ] ; then\n\t\tset timeout=30\n\tfi\nfi\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lacks %q:\n%s", want, out)
@@ -646,6 +646,29 @@ func TestGrubScript(t *testing.T) {
 	// it adds nothing, entry or flag (M5).
 	if out, msg := grubScriptErr(t, []string{"6.8.0-142-generic"}, "SC=/nonexistent/sc"); out != "" || msg != "" {
 		t.Errorf("no sc:\n%s\n%s", out, msg)
+	}
+}
+
+// Run the generated menu policy with the inputs captured before and after failed
+// boots. Its tests and assignments use shell syntax with GRUB's "set name=value".
+func TestGrubMenuAfterEarlyBootFailure(t *testing.T) {
+	out := grubScript(t, nil)
+	policy := strings.ReplaceAll(out, "\tset ", "\texport ")
+	for _, tc := range []struct{ pending, failed, timeout, style, want string }{
+		{"", "1", "0", "", "30 menu"},
+		{"", "", "0", "hidden", "0 hidden"},
+		{"1", "", "0", "hidden", "30 menu"},
+		{"", "1", "12", "menu", "12 menu"},
+		{"", "1", "-1", "menu", "-1 menu"},
+	} {
+		cmd := exec.Command("sh", "-ec", policy+"\nprintf '%s %s' \"$timeout\" \"$timeout_style\"")
+		cmd.Env = []string{"smartconfig_pending=" + tc.pending, "recordfail=" + tc.failed,
+			"timeout=" + tc.timeout, "timeout_style=" + tc.style}
+		got, err := cmd.CombinedOutput()
+		if err != nil || string(got) != tc.want {
+			t.Errorf("pending=%q recordfail=%q timeout=%q style=%q: got %q, %v; want %q",
+				tc.pending, tc.failed, tc.timeout, tc.style, got, err, tc.want)
+		}
 	}
 }
 

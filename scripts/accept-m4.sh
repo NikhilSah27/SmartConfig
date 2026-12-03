@@ -381,7 +381,7 @@ tr ' \t' '\n\n' <<<"$slinux" | grep -qxF -- "$root" || fail "the rescue entry's 
 [ "$(awk '{$1 = ""; print}' <<<"$sinitrd")" = "$(awk '{$1 = ""; print}' <<<"$kinitrd")" ] ||
 	fail "the rescue initrd is not the default's:\n$sinitrd\n$kinitrd"
 grep -qxF $'\techo\t'"'SmartConfig rescue: root read-only, /etc/fstab ignored'" <<<"$part" || fail "no echo line"
-grep -qxF 'if [ "${smartconfig_pending}" = "1" ] ; then' <<<"$part" || fail "no menu flag block"
+grep -qxF 'if [ "${smartconfig_pending}" = "1" -o "${recordfail}" = "1" ] ; then' <<<"$part" || fail "no menu flag block"
 grub-script-check "$WORK/sc.cfg" || fail "grub-script-check"
 [ "$(uname -r)" = "$(awk '{sub(".*/vmlinuz-", "", $2); print $2}' <<<"$slinux")" ] ||
 	note "the rescue entry's kernel is not the running one ($(uname -r)): a newer one boots next"

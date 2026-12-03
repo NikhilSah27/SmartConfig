@@ -99,7 +99,7 @@ def recipe_problems(rc, out, err):
 RESCUE_ECHO = "SmartConfig rescue: root read-only, /etc/fstab ignored"
 RESCUE_ARGS = "fstab=no systemd.unit=rescue.target SYSTEMD_SULOGIN_FORCE=1"
 DROPIN_LINE = "ExecStartPre=-/usr/sbin/sc status --console"
-FLAG_BLOCK = 'if [ "${smartconfig_pending}" = "1" ] ; then'
+FLAG_BLOCK = 'if [ "${smartconfig_pending}" = "1" -o "${recordfail}" = "1" ] ; then'
 RECORDFAIL_BLOCK = re.compile(r'^if \[ "\$\{recordfail\}" = 1 \] ; then\n\s*set timeout=(\d+)', re.M)
 RESTORE_REFUSED = "it is on a read-only file system: remount it read-write first"
 GRUBENV_ERRORS = re.compile(r"no GRUB environment block|grub-editenv not found|grub-editenv (?:un)?set failed")
@@ -791,17 +791,13 @@ def observer_problems(obs, platform, pending, post_timeout, style, recordfail=No
     recordfail: what the pre line must show, "" after a clean boot (a
     healthy boot unsets it; one left set is a lost write to grubenv) or
     "1" where an earlier attempt of this boot was reset after GRUB had
-    started its kernel; None: not checked (with the flag set). With "1",
-    00_header sets no style, and without the flag the flag block must
-    not either: style "hidden" then means none."""
+    started its kernel; None: not checked (with the flag set)."""
     pre = [o for o in obs if o.get("phase") == "pre"]
     post = [o for o in obs if o.get("phase") == "post"]
     p = []
     if recordfail is not None:
         if pre and pre[-1].get("recordfail") != recordfail:
             p.append("pre recordfail=[%s], not [%s]" % (pre[-1].get("recordfail"), recordfail))
-        if recordfail == "1" and style == "hidden":
-            style = ""
     if not pre:
         p.append("no 'sclab: pre' line")
     else:
@@ -1828,6 +1824,9 @@ class E2E:
         g = {"obs": [], "menu": None, "menu_lines": [], "menu_ev": "", "kernel": None, "enter_pos": None,
              "menu_seen": False, "obs_ev": "", "keys": []}
         budget = self.b("BUDGET_MENU")
+        if menu is False and a.late:
+            # A retry after the kernel started inherits GRUB's recordfail.
+            menu = True
         if menu:
             if self.uefi:
                 hit = self.wait_for(a, [COUNTDOWN_RX, LINUX_RX, GRUB_PROMPT_RX], budget, what="the GRUB menu")
@@ -2044,13 +2043,14 @@ class E2E:
                 raise LabError("%s: the VGA screen cannot tell what GRUB did: %s (%s)"
                                % (cid, "; ".join(lp), w.files() if w is not None else "no VGA screen"))
         problems, warnings, notes = list(extra_problems), list(extra_warnings), []
+        expect_menu = flag or a.late
         obs = observer_problems(g["obs"], "efi" if self.uefi else "pc", "1" if flag else "",
-                                "30" if flag else "0", "menu" if flag else "hidden",
+                                "30" if expect_menu else "0", "menu" if expect_menu else "hidden",
                                 None if flag else "1" if a.late else "")
         # bios: a menu that showed wiped the observers' lines, as it must.
-        wiped = not self.uefi and flag and g["menu"] is not None and not g["obs"]
+        wiped = not self.uefi and expect_menu and g["menu"] is not None and not g["obs"]
         (problems if self.uefi else notes if wiped else warnings).extend(("observers: " + o) for o in obs)
-        if flag:
+        if expect_menu:
             mp, mnotes = menu_problems(g["menu"], g["menu_lines"], g.get("countdowns", (30,)))
             problems += mp
             warnings += mnotes
@@ -2066,9 +2066,8 @@ class E2E:
         return self.record(
             cid, problems=problems, warnings=warnings, notes=notes, stop=stop,
             seen="%s; %s%s" % (observers_seen(g["obs"]), menu_seen, seen_extra),
-            expected=("pending=[1] -> timeout=[30] style=[menu]; a 30 s menu, *Ubuntu, one %s" % RESCUE_TITLE)
-            if flag else "pending=[] recordfail=[%s] timeout=[0] -> style=[%s]; no GNU GRUB before the kernel"
-            % (("1", "") if a.late else ("", "hidden")),
+            expected=("timeout=[30] style=[menu]; a 30 s menu, *Ubuntu, one %s" % RESCUE_TITLE
+                      if expect_menu else "pending=[] recordfail=[] timeout=[0] style=[hidden]; no menu"),
             source="41_sclab/43_sclab, 42_smartconfig", evidence="%s %s" % (g["obs_ev"], g["menu_ev"]))
 
     def boff(self, a, text, pos):
