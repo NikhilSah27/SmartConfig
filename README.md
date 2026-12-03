@@ -7,6 +7,8 @@ and restore one file from the rescue shell.
 Target: Ubuntu 24.04. Built one milestone at a time; see
 [MILESTONES.md](MILESTONES.md).
 
+Try a failed boot and recovery in a disposable Ubuntu VM. [Three hands-on rescue drills](check%20test%20cases/README.md)
+
 ## Status
 
 **Milestone 1 is done:** a single static Go binary, `sc`, that can snapshot a

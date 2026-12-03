@@ -1151,3 +1151,9 @@ The batch 11 `make eval-review` report was reproduced byte-for-byte. All
 40 new results measure recovery-path behavior. Guest effects and boots
 with the actual incidents active remain open for those cases. Full
 coverage remains 45 of 85.
+
+## 2026-12-03 — Publish the M6 manual rescue drills
+
+Added a public VM guide covering a required tmpfs with an invalid size, a file-to-directory bind mount, and a manual-only mount as a control. It records watcher detection, diagnosis, restoration and healthy boot separately. The repository README links to the drills. [Manual rescue drills](../check%20test%20cases/README.md)
+
+The running M6 guest previously rejected both required mounts, omitted the manual-only mount from normal boot requirements and restored the original fstab checksum after all three edits. End-to-end reboots for these specific drills remain for the tester. For this documentation change, all five shell snippets passed `sh -n`; the three fstab rows, section links and repository README link were checked. The released CLI confirmed `sc snapshot --help` and `sc status --help` expose the documented flags. GitHub's API confirmed the published installer and release report. `git diff --cached --check` checked the staged documentation.
