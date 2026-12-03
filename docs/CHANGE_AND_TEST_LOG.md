@@ -3119,3 +3119,24 @@ selection of the last healthy fstab in the rescue console.
 ```sh
 go test -count=1 -run 'Test(RescueMountDrills|FstabTmpfsSizes|FstabBindTypes)$' ./cmd/sc ./internal/check
 ```
+
+A clean checkout of candidate `d5da525` passed `make fmt vet test`,
+`make race lab-test` (695 lab tests), and `make deb`. The first worktree
+build failed to stamp Git metadata in the nested workspace. A clean local
+clone built the package with the default flags. The rules-table test also
+caught an overlong help line, corrected before the guest runs.
+
+From the candidate checkout, the sign-off command was
+`env LAB_REQUIRE_CLEAN=1 SC_LAB_ACCEL=kvm python3 -Bu ../run.py 1 2 3`.
+Each fresh Ubuntu 24.04.5 amd64 UEFI guest installed the package with
+SHA-256 `b75d5c8c4c743bccc7c4ff13aa7d802a925deb3c2fc5621271a398a98591a7c3`.
+
+| Drill | Checker | Boot and recovery observed |
+| --- | --- | --- |
+| Invalid tmpfs size | Blocker, exit 2 | Normal boot failed on the required mount. The rescue report supplied a snapshot ID. Restoring it reproduced the original fstab checksum and the next boot was healthy. |
+| File bound to directory | Blocker, exit 2 | Normal boot failed on the required mount. The recommended snapshot restored the original checksum and the next boot was healthy. |
+| Invalid size with noauto | Warning, exit 0 | Normal boot was healthy with the edited fstab and the mount inactive. |
+
+Per-guest reports and console logs are in the evidence workspace under
+`signoff/m6-fstab-drill-fix/`. These results cover the local candidate on
+amd64 UEFI. The published M6 package predates these changes.
