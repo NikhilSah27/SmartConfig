@@ -3102,3 +3102,20 @@ signoff_dir="$HOME/smartconfig-work/signoff"
 python3 -B "$signoff_dir/eval-20261203T121109Z-step12-uefi-5bDX/verify.py"
 bash "$signoff_dir/resume-step13/verify.sh"
 ```
+
+## 2026-12-03 — Detect two mount failures from the public M6 rescue drills
+
+In the released package, the watcher saved both broken fstab versions, but
+the checker missed the invalid tmpfs size and the file-to-directory bind
+mount. The rescue console consequently offered no restore command.
+The fstab checker now reports both errors without invoking external validators
+and uses the mount's existing boot severity. It skips the bind comparison
+when either path is unavailable or another declared mount could change its type.
+
+The focused command below reproduced the misses before the change and passed
+afterwards. It exercises checker severity, valid sizes, ambiguous paths, and
+selection of the last healthy fstab in the rescue console.
+
+```sh
+go test -count=1 -run 'Test(RescueMountDrills|FstabTmpfsSizes|FstabBindTypes)$' ./cmd/sc ./internal/check
+```

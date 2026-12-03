@@ -1528,3 +1528,33 @@ func TestStatusBeforeByRowMode(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+func TestRescueMountDrills(t *testing.T) {
+	for _, tc := range []struct {
+		name, entry, rule string
+		wantUndo          bool
+	}{
+		{"tmpfs size", "tmpfs TARGET tmpfs size=bogus", "fstab-tmpfs-size", true},
+		{"bind types", "SOURCE TARGET none bind", "fstab-bind-type", true},
+		{"manual mount", "tmpfs TARGET tmpfs noauto,size=bogus", "fstab-tmpfs-size", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, fstab, home := statusEnv(t, "ro fstab=no systemd.unit=rescue.target", true)
+			source := filepath.Join(dir, "source")
+			if err := os.WriteFile(source, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			good := snap(t, fstab, goodLine)
+			if err := boot.Record(home, "aaaaaaaa-1", "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+				t.Fatal(err)
+			}
+			entry := strings.NewReplacer("SOURCE", source, "TARGET", dir).Replace(tc.entry)
+			snap(t, fstab, goodLine+entry+" 0 0\n")
+			result := sc(t, "status", "--console")
+			if !strings.Contains(result.stdout, tc.rule) || strings.Contains(result.stdout, "  sc restore ") != tc.wantUndo ||
+				tc.wantUndo && !strings.Contains(result.stdout, "  sc restore "+good+"\n") {
+				t.Fatalf("unexpected rescue report: %s", result.stdout)
+			}
+		})
+	}
+}

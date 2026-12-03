@@ -35,6 +35,10 @@ Use the type lsblk -f shows, or auto.`},
 common one. The kernel refuses a mount with an unknown option; for a
 required disk that stops the boot in emergency mode.
 Correct the spelling. If the option is real, save anyway.`},
+		Rule{"fstab-tmpfs-size", Blocker, `tmpfs rejects the size option on this line. Use a byte count, a size such
+as 64M, or a percentage such as 25%. A required mount can stop boot.`},
+		Rule{"fstab-bind-type", Blocker, `One end of this bind mount is a directory and the other is a file.
+Use two directories or two non-directory paths. A required mount can stop boot.`},
 		Rule{"fstab-fields", Error, `The line has fewer than three fields, or a dump or pass field that is
 not a number. mount and systemd ignore such a line, so the filesystem
 is not mounted.
@@ -51,6 +55,7 @@ type fstabEntry struct {
 	line                   int
 	source, target, fstype string
 	opts                   []string // option names, without "=value"
+	badTmpfsSize           bool
 }
 
 // badLine is a line libmount ignores.
@@ -80,8 +85,12 @@ func parseFstab(data []byte) (entries []fstabEntry, bad []badLine) {
 		}
 		e := fstabEntry{line: i + 1, source: unmangle(f[0]), target: unmangle(f[1]), fstype: f[2]}
 		if len(f) > 3 {
-			for _, o := range strings.Split(f[3], ",") {
-				if name, _, _ := strings.Cut(o, "="); name != "" {
+			for _, o := range mountOptions(unmangle(f[3])) {
+				name, value, _ := strings.Cut(o, "=")
+				if e.fstype == "tmpfs" && name == "size" && !tmpfsSize.MatchString(strings.TrimSuffix(strings.TrimPrefix(value, `"`), `"`)) {
+					e.badTmpfsSize = true
+				}
+				if name != "" {
 					e.opts = append(e.opts, name)
 				}
 			}
@@ -90,6 +99,28 @@ func parseFstab(data []byte) (entries []fstabEntry, bad []badLine) {
 	}
 	return entries, bad
 }
+
+// Commas inside a quoted value (such as a security context) belong to it.
+func mountOptions(field string) []string {
+	var opts []string
+	start, quoted := 0, false
+	for i, r := range field {
+		switch r {
+		case '"':
+			quoted = !quoted
+		case ',':
+			if !quoted {
+				opts = append(opts, field[start:i])
+				start = i + 1
+			}
+		}
+	}
+	return append(opts, field[start:])
+}
+
+// Linux tmpfs consumes a base-zero integer with memparse, an optional binary
+// unit, and an optional percent sign. memparse also consumes a lone unit.
+var tmpfsSize = regexp.MustCompile(`(?i)^(?:(?:0x[0-9a-f]+|0[0-7]*|[1-9][0-9]*)[kmgtpe]?%?|[kmgtpe]%?|%)$`)
 
 // FstabTargets returns the mount points of an fstab's lines, unescaped,
 // but swap's and other names that are not a path ("none").
@@ -281,6 +312,15 @@ func checkFstab(ctx context.Context, c *Checks, in input) ([]Finding, []string, 
 			f.Text = fmt.Sprintf("%s (%s for %s) does not exist", e.source, what, e.target)
 			out = append(out, f)
 		}
+		bind := slices.Contains(e.opts, "bind") || slices.Contains(e.opts, "rbind")
+		if e.badTmpfsSize && !bind {
+			out = append(out, Finding{Rule: "fstab-tmpfs-size", Severity: e.severity(), Line: e.line,
+				Text: "tmpfs size for " + e.target + " is invalid (examples: 64M, 25%)"})
+		}
+		if bind && bindTypeMismatch(e, entries) {
+			out = append(out, Finding{Rule: "fstab-bind-type", Severity: e.severity(), Line: e.line,
+				Text: "bind source and target for " + e.target + " differ in type (directory and non-directory)"})
+		}
 		for _, o := range e.opts {
 			if near := optionTypo(o); near != "" {
 				out = append(out, Finding{Rule: "fstab-option-typo", Severity: e.severity(), Line: e.line,
@@ -414,6 +454,30 @@ func fstabMessages(msgs []string, target string, about []fstabEntry, flagged map
 		out = append(out, f)
 	}
 	return out, unread
+}
+
+// Another mount can change what either path resolves to at boot.
+func bindTypeMismatch(e fstabEntry, entries []fstabEntry) bool {
+	if !filepath.IsAbs(e.source) || !filepath.IsAbs(e.target) {
+		return false
+	}
+	for _, other := range entries {
+		if other.line == e.line || !filepath.IsAbs(other.target) || filepath.Clean(other.target) == "/" {
+			continue
+		}
+		m := filepath.Clean(other.target)
+		for _, p := range []string{filepath.Clean(e.source), filepath.Clean(e.target)} {
+			if p == m || strings.HasPrefix(p, m+"/") {
+				return false
+			}
+		}
+	}
+	src, err := os.Stat(e.source)
+	if err != nil {
+		return false
+	}
+	dst, err := os.Stat(e.target)
+	return err == nil && src.IsDir() != dst.IsDir()
 }
 
 // belowMount reports whether p lies below the mount point of another line
