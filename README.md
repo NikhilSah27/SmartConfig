@@ -7,7 +7,7 @@ and restore one file from the rescue shell.
 Target: Ubuntu 24.04. Built one milestone at a time; see
 [MILESTONES.md](MILESTONES.md).
 
-Try a failed boot and recovery in a disposable Ubuntu VM. [Three hands-on rescue drills](check%20test%20cases/README.md)
+[Explore the system architecture](docs/architecture/README.md) or [try three hands-on rescue drills](check%20test%20cases/README.md) in a disposable Ubuntu VM.
 
 ## Status
 

@@ -1157,3 +1157,9 @@ coverage remains 45 of 85.
 Added a public VM guide covering a required tmpfs with an invalid size, a file-to-directory bind mount, and a manual-only mount as a control. It records watcher detection, diagnosis, restoration and healthy boot separately. The repository README links to the drills. [Manual rescue drills](../check%20test%20cases/README.md)
 
 The running M6 guest previously rejected both required mounts, omitted the manual-only mount from normal boot requirements and restored the original fstab checksum after all three edits. End-to-end reboots for these specific drills remain for the tester. For this documentation change, all five shell snippets passed `sh -n`; the three fstab rows, section links and repository README link were checked. The released CLI confirmed `sc snapshot --help` and `sc status --help` expose the documented flags. GitHub's API confirmed the published installer and release report. `git diff --cached --check` checked the staged documentation.
+
+## 2026-12-03 — Document the M6 system architecture
+
+Added one system overview and four diagrams covering recording and storage, pre-save checks, boot recovery, and the QEMU test lab. The repository README links to the guide. Source links identify the M6 implementation even when the default branch changes. [Architecture diagrams](architecture/README.md)
+
+Verified the source links against the tagged Git tree using `git cat-file -e`, checked the section anchors and manual-drill link, and rendered all five Mermaid blocks into SVG with Mermaid 10.9.5 in WebKit. The render check required a nonempty view box for every diagram. `git diff --cached --check` validated the staged documentation.
