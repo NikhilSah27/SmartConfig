@@ -192,6 +192,17 @@ func grubReport(ctx context.Context, out io.Writer, root *os.Root, home string, 
 			}
 		}
 	}
+	if bad || unknown {
+		if root.Name() == "/" {
+			fmt.Fprintln(out, "Inspect other recent changes: sc status --suspects")
+		} else if historyMounted {
+			// Running status against the live OS would use its boot and disk
+			// evidence. Query only the installed system's recorded history here.
+			if db, err := root.Stat(strings.TrimPrefix(filepath.Join(home, "changes.db"), "/")); err == nil && db.Mode().IsRegular() {
+				fmt.Fprintf(out, "Five recent records from the installed system:\n  env SC_HOME=%s sc log -n 5\n", shellQuote(filepath.Join(root.Name(), home)))
+			}
+		}
+	}
 	switch {
 	case bad:
 		return exitCode(2)

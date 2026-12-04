@@ -554,3 +554,23 @@ when its bytes still match the healthy snapshot and its syntax and targets
 check out. From a live system, the displayed restore command uses the installed
 system's own store. For that separate write, mount its filesystems writable
 and provide `/proc` in the chroot. A restore cannot replace a missing kernel.
+
+
+### Inspect other possible causes
+
+Run `sudo sc status --suspects` for a short list during troubleshooting.
+It shows up to four distinct paths from the changes considered by `sc status`.
+Blockers and errors come first, with newer changes first at the same severity.
+Warnings, conditional boot findings and other recent changes are labelled
+separately. A recent edit alone does not establish the cause of a failed boot.
+
+Each item includes its path, time and a read-only inspection command. For
+example, `sc diff BEFORE AFTER` compares the saved versions, while a deleted
+file can be investigated with `sc log -- PATH` and `sc cat BEFORE`. The
+report identifies the healthy snapshot when that comparison is available.
+After confirming the cause, you can use `sc restore ID` with that healthy ID.
+
+During a failed boot the full status report includes the shortlist, and the
+compact rescue console points to it when several changes are available.
+From a live system, an inconclusive or failing `sc grub-report --root /mnt`
+can also show how to list the mounted installation's five latest records.

@@ -191,7 +191,7 @@ func TestStatusConsole(t *testing.T) {
 		"Failed since:  1 boot, last ", ": local-fs not active, emergency mode\n",
 		"\nChanged since the last healthy boot, worst first:\n",
 		"blocker fstab-source-missing, line 1  ",
-		"18 files more (sc status lists them all)\n",
+		"18 files more (sc status lists them all; sc status --suspects for leads)\n",
 		" back:\n  mount -o remount,rw /\n  sc restore " + good + "\n  sync\n  systemctl daemon-reload\n  systemctl reboot\n" +
 			"The menu shows once more: the first entry, Ubuntu, is the one.\n",
 	} {
@@ -1630,5 +1630,86 @@ func TestRescueMultipleEmptiedFiles(t *testing.T) {
 	r := sc(t, "status", "--console").stdout
 	if !strings.Contains(r, ga) || !strings.Contains(r, gb) || strings.Contains(r, "  sc restore ") {
 		t.Fatalf("unexpected report:\n%s", r)
+	}
+}
+
+func TestStatusSuspectsRanksAndLimitsManualChecks(t *testing.T) {
+	dir, fstab, home := statusEnv(t, "systemd.unit=emergency.target", true)
+	good := snap(t, fstab, goodLine)
+	files := make([]string, 5)
+	original := make([]string, len(files))
+	changed := make([]string, len(files))
+	for i := range files {
+		files[i] = filepath.Join(dir, fmt.Sprintf("service %d.conf", i))
+		original[i] = snap(t, files[i], "enabled=yes\n")
+	}
+	if err := boot.Record(home, "aaaaaaaa-1", "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+		t.Fatal(err)
+	}
+	bad := snap(t, fstab, badLine)
+	for i, p := range files {
+		changed[i] = snap(t, p, "")
+	}
+	r := sc(t, "status", "--suspects")
+	if r.code != 2 || !strings.Contains(r.stdout, "Strongest finding") || !strings.Contains(r.stdout, "sc diff "+good+" "+bad) || strings.Contains(r.stdout, files[1]) || strings.Contains(r.stdout, "sc restore ") {
+		t.Fatalf("%+v", r)
+	}
+	first := strings.Index(r.stdout, fstab)
+	for _, i := range []int{4, 3, 2} {
+		at := strings.Index(r.stdout, files[i])
+		if at <= first || !strings.Contains(r.stdout, "sc diff "+original[i]+" "+changed[i]) {
+			t.Fatal(r.stdout)
+		}
+		first = at
+	}
+	if r := sc(t, "status", "--console"); !strings.Contains(r.stdout, "sc status --suspects") || screenRows(r.stdout) > 20 {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestStatusSuspectsLabelsOrdinaryChanges(t *testing.T) {
+	dir, _, home := statusEnv(t, "systemd.unit=rescue.target", true)
+	p := filepath.Join(dir, "daemon.conf")
+	before := snap(t, p, "one\n")
+	if err := boot.Record(home, "aaaaaaaa-1", "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+		t.Fatal(err)
+	}
+	after := snap(t, p, "two\n")
+	r := sc(t, "status", "--suspects")
+	if r.code != 0 || !strings.Contains(r.stdout, "Recent changes to inspect") || !strings.Contains(r.stdout, "sc diff "+before+" "+after) || strings.Contains(r.stdout, "Strongest finding") {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestStatusSuspectsDeletedFileHasUsableInspection(t *testing.T) {
+	dir, _, home := statusEnv(t, "systemd.unit=emergency.target", true)
+	p := filepath.Join(dir, "daemon config")
+	id := snap(t, p, "enabled=yes\n")
+	if err := boot.Record(home, "aaaaaaaa-1", "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Record([]store.Obs{{Path: p, Origin: store.OriginAuto}})
+	s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := sc(t, "status", "--suspects").stdout
+	for _, want := range []string{"sc log -- " + shellQuote(p), "Healthy version: " + id, "sc cat " + id} {
+		if !strings.Contains(out, want) {
+			t.Fatal(out)
+		}
+	}
+	if strings.Contains(out, "sc diff ") {
+		t.Fatal(out)
+	}
+	if got := mustSC(t, "cat", id); got != "enabled=yes\n" {
+		t.Fatal(got)
 	}
 }

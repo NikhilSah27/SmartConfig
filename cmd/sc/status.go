@@ -63,7 +63,7 @@ func storeSpace(out io.Writer) {
 }
 
 func newStatusCmd() *cobra.Command {
-	var console bool
+	var console, suspects bool
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Say what changed since the last healthy boot, and how to undo it",
@@ -76,9 +76,11 @@ or /boot filesystem type from a healthy boot when validation is unavailable.
 Exit status 2 when a boot failed since the last
 healthy one or a change added a blocker or an error.`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return runStatus(cmd, console) },
+		RunE: func(cmd *cobra.Command, args []string) error { return runStatus(cmd, console, suspects) },
 	}
 	cmd.Flags().BoolVar(&console, "console", false, "the rescue console's form: sc's own rules only, worst first, fits 80x25")
+	cmd.Flags().BoolVar(&suspects, "suspects", false, "inspect the strongest finding and up to three other recently changed files")
+	cmd.MarkFlagsMutuallyExclusive("console", "suspects")
 	return cmd
 }
 
@@ -283,17 +285,19 @@ func consoleProblem(e entry) string {
 
 // entry is one changed file of sc status.
 type entry struct {
-	row     store.Row
-	before  *store.Change // the version to compare with and put back; deleted: new since; nil: none known
-	problem string
-	sev     check.Severity
+	possibleCause bool // change for which rescue offers a conditional undo
+	healthyBefore bool // before is the recorded state at the last healthy boot
+	row           store.Row
+	before        *store.Change // the version to compare with and put back; deleted: new since; nil: none known
+	problem       string
+	sev           check.Severity
 }
 
 // consoleHead is how long the rescue console waits for the whole report
 // before it shows the header so far; tests change it.
 var consoleHead = 2 * time.Second
 
-func runStatus(cmd *cobra.Command, console bool) (err error) {
+func runStatus(cmd *cobra.Command, console, suspects bool) (err error) {
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	var report bytes.Buffer
@@ -518,6 +522,7 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 			return err
 		}
 		atHealthyBoot := bounded && e.before != nil
+		e.healthyBefore = atHealthyBoot && from.ID == last.ID
 		if e.before == nil && (o.Kind == store.KindDeleted || o.RowID != e.row.RowID) {
 			e.before = &o.Change
 		}
@@ -551,6 +556,23 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 
 	if undo == nil && len(optionalUndos) == 1 {
 		undo = optionalUndos[0]
+	}
+
+	var leads []entry
+	if suspects || failedBoot {
+		for _, e := range optionalUndos {
+			e.possibleCause = true
+		}
+		leads = inspectionLeads(entries)
+	}
+	if suspects {
+		if !bounded {
+			fmt.Fprintln(out, "\nRecent store history; the healthy boot boundary is unknown.")
+		} else {
+			fmt.Fprintf(out, "\nChanges since %s.\n", since)
+		}
+		printInspection(out, s, leads)
+		return exit(worst)
 	}
 
 	// The menu flag is still set, so the next boot shows the menu, when a
@@ -609,13 +631,20 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		}
 		for i, e := range shown {
 			if i == rows {
-				fmt.Fprintf(out, "%s more (sc status lists them all)\n", count(len(shown)-i, "file"))
+				if len(leads) > 1 {
+					fmt.Fprintf(out, "%s more (sc status lists them all; sc status --suspects for leads)\n", count(len(shown)-i, "file"))
+				} else {
+					fmt.Fprintf(out, "%s more (sc status lists them all)\n", count(len(shown)-i, "file"))
+				}
 				break
 			}
 			// With the date: in S3, "053fdf 21:06" was the evening before
 			// (M4 follow-up 7).
 			prefix := fmt.Sprintf("%s %s  %-*s  ", e.row.ID, time.Unix(e.row.TS, 0).Local().Format("01-02 15:04"), w, consoleProblem(e))
 			fmt.Fprintf(out, "%s%s\n", prefix, fit(prefix, show(e.row.Path)))
+		}
+		if len(leads) > 1 && len(shown) <= rows {
+			fmt.Fprintln(out, "Inspect recent changes manually: sc status --suspects")
 		}
 		out.Write(undoText.Bytes())
 		return exit(worst)
@@ -637,6 +666,9 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.row.ID, when(time.Unix(e.row.TS, 0)), show(e.row.Path), e.problem)
 		}
 		tw.Flush()
+	}
+	if failedBoot && len(leads) > 0 {
+		printInspection(out, s, leads)
 	}
 	writeUndo(out)
 	return exit(worst)

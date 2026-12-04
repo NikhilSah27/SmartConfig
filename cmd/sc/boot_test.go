@@ -228,8 +228,11 @@ func TestOfflineGrubEmptyAndUnknown(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(root, "var/lib/smartconfig/changes.db"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	r := sc(t, "grub-report", "--root", root)
-	if r.code != 2 || !strings.Contains(r.stdout, "no commands") || strings.Contains(r.stdout, "sc restore ") {
+	if r.code != 2 || !strings.Contains(r.stdout, "env SC_HOME="+shellQuote(filepath.Join(root, "var/lib/smartconfig"))+" sc log -n 5") || !strings.Contains(r.stdout, "no commands") || strings.Contains(r.stdout, "sc restore ") {
 		t.Fatalf("%+v", r)
 	}
 	if err := os.WriteFile(filepath.Join(root, "boot/grub/grub.cfg"), []byte("configfile ($root)/custom/menu.cfg\n"), 0644); err != nil {
