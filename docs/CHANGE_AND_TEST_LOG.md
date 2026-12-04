@@ -3262,3 +3262,38 @@ See `signoff/manual-suspects/package-test.log` in the evidence workspace.
 `CGO_ENABLED=1 go test -race -count=1 -run '^Test(Status|Rescue|OfflineGrub)' ./cmd/sc`
 passed. The packaged smoke test used the final build with the healthy ID shown
 once per item.
+
+## 2026-12-04 — Browse recovery history
+
+The operator asked to see the most recent restores first and choose which
+one to inspect. `sc report` lists each completed restore by recording order,
+including repeated restores of one path. The terminal accepts a selection by
+number. Scripts can use the displayed restore ID. The offline HTML opens with
+all records collapsed. Both views use the same historical states and redaction.
+
+The restore writer saves the exact before-state reference in the same SQLite
+transaction as the completed restore. A null reference records an absent file.
+Older writers remain compatible. Their restores show the closest earlier
+recorded version, with a label explaining its precision.
+
+The first CLI regression test failed on the missing command. Focused checks
+then covered selection, interleaved and same-second records, missing and empty
+files, mode changes, HTML escaping, secret redaction and read-only legacy
+history. The packaged smoke test extracted the amd64 build and performed two
+restores in a disposable directory. A terminal selected the older record by
+number. With networking disabled, Chrome opened the local HTML and a click
+expanded that record. No system file was changed by the smoke test.
+
+```sh
+go test -count=1 -run '^Test(Report|RestoreHistory)' ./cmd/sc ./internal/store
+make deb
+evidence="$HOME/smartconfig-work/signoff/recovery-report"
+python3 "$evidence/package_check.py" dist/smartconfig_0.6.99+git14.20261204011134.2547a52_amd64.deb
+node "$evidence/browser_check.cjs"
+```
+
+`make fmt vet test race lab-test` passed, including 695 lab unit tests and
+the guest shell syntax checks. The packaged CLI also displayed both symlink
+targets in a separate restore. The older CLI compatibility check passed with
+`SC_M1_BIN=/home/vboxuser/code/smartconfig/bin/sc-m1 go test -count=1 -run '^TestM1Compat$' ./internal/store`.
+The package and browser checks used Ubuntu amd64 and disposable files.

@@ -6,6 +6,10 @@ after every step. For the full history, decisions and recovery guide see
 
 ## Now
 
+The local amd64 candidate includes `sc report`. It opens with completed
+restores in newest-first order. Choose a number in the terminal or expand
+an entry in the offline HTML export to review the changes.
+
 The local candidate also provides `sc status --suspects` for manual investigation of recent configuration changes.
 
 The local GRUB diagnosis candidate passed an offline recovery drill on Ubuntu
