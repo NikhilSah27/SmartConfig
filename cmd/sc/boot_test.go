@@ -264,3 +264,36 @@ func TestVerdictCapturesGeneratedMenu(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestGrubReportDefaultsAndUnmountedBoot(t *testing.T) {
+	root := t.TempDir()
+	write := func(path, value string) {
+		t.Helper()
+		p := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const generated = "configfile ($root)/custom/menu.cfg\n"
+	const id = "boot-test"
+	write("etc/fstab", "# no separate mounts\n")
+	write("boot/grub/grub.cfg", generated)
+	write("etc/default/grub", "GRUB_TIMEOUT=2\n")
+	home := filepath.Join(root, "var/lib/smartconfig")
+	write("var/lib/smartconfig/boots", id+" ok 1 1 local-fs=active\n")
+	if err := saveGrubStamp(home, &grubStamp{Boot: id, Menu: sumMenu([]byte(generated)), Defaults: sumMenu([]byte("GRUB_TIMEOUT=5\n"))}); err != nil {
+		t.Fatal(err)
+	}
+	r := sc(t, "grub-report", "--root", root)
+	if r.code != 1 || !strings.Contains(r.stdout, "/etc/default/grub changed") || strings.Contains(r.stdout, "sc restore ") {
+		t.Fatalf("%+v", r)
+	}
+	write("etc/fstab", "UUID=missing /boot ext4 defaults 0 2\n")
+	r = sc(t, "grub-report", "--root", root)
+	if r.code != 1 || !strings.Contains(r.stderr, "mount the installed /boot") || strings.Contains(r.stdout, "missing") {
+		t.Fatalf("%+v", r)
+	}
+}
