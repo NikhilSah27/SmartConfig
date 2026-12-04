@@ -3315,3 +3315,29 @@ the guest shell syntax checks. The packaged CLI also displayed both symlink
 targets in a separate restore. The older CLI compatibility check passed with
 `SC_M1_BIN=/home/vboxuser/code/smartconfig/bin/sc-m1 go test -count=1 -run '^TestM1Compat$' ./internal/store`.
 The package and browser checks used Ubuntu amd64 and disposable files.
+
+## 2026-12-04 — Publish and verify the recovery update
+
+Tag `recovery-2026.12.04` identifies `4c7c18d`. The downloaded amd64 package matched the build's SHA-256, `6e89e18a2f7615801680e16a8f1f78a69be9df77d43edb4842ac36df7a7ba02d`. Main includes the tagged source and the existing public drill and architecture guides.
+
+Six Ubuntu 24.04.5 amd64 UEFI boot drills passed. Two mount failures and two required service config losses recovered through the rescue console. The GRUB prompt case recovered through mounted-system inspection and restoration. Each repair reproduced the saved checksum and a healthy normal boot. The manual mount control booted normally with the changed file intact. Each completed repair was retrieved by ID in the history report.
+
+The 85 catalogue cases passed a separate, unprivileged file-level check using numbered disposable objects. The first run counted one false failure when the assertion matched a word inside a GRUB comment. Checking the report headers and the actual restored line resolved it. Four metadata-only fixtures used inert file contents. Paired ownership checks exercised both refusal under a user-owned directory and restoration under a root-owned directory. The interactive terminal, offline Chrome report and recent-suspect commands also passed. Platform coverage for these boot results is amd64 UEFI. [Per-case results](https://github.com/NikhilSah27/SmartConfig/releases/download/recovery-2026.12.04/recovery-test-results.json)
+
+Commands from the tagged build checkout used the evidence workspace:
+
+```sh
+make deb
+r="$HOME/smartconfig-work/signoff/release-4c7c18d"
+(cd "$r/downloaded" && sha256sum -c SHA256SUMS)
+export SC_LAB_ACCEL=kvm LAB_REQUIRE_CLEAN=1
+python3 -Bu "$r/fstab/run.py" 1 2 3
+python3 -Bu "$r/loss/run.py" 1 2
+python3 -Bu "$r/grub/vm-drill.py"
+python3 -B "$r/catalogue.py"
+sudo -n python3 "$r/ownership.py"
+python3 "$r/report/package_check.py" "$r"/downloaded/*.deb
+node "$r/report/browser_check.cjs"
+sudo -n python3 "$r/../manual-suspects/package-test.py" "$r"/downloaded/*.deb
+python3 -B "$r/summarize.py"
+```

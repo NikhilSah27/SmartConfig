@@ -101,6 +101,18 @@ After a successful repair with the recovery update, run `sudo sc report --path /
 | 2 · Wrong object type | | | | | |
 | 3 · Manual mount | | | N/A | N/A | N/A |
 
+## Results with the recovery update
+
+On 4 December 2026, all three drills passed on separate Ubuntu 24.04.5 amd64 UEFI guests using the released package.
+
+| Drill | Checker | Observed outcome |
+| --- | --- | --- |
+| Invalid tmpfs size | Blocker | Required mount failed. The suggested snapshot restored the original fstab checksum. Normal boot recovered. |
+| File bound onto a directory | Blocker | Required mount failed. The suggested snapshot restored the original fstab checksum. Normal boot recovered. |
+| Invalid size with `noauto` | Warning | Normal boot stayed healthy. The edited fstab remained in place and the mount stayed inactive. |
+
+The two repairs appeared in `sc report` after reboot. Three additional guests exercised an emptied service configuration, a deleted service configuration and a blank GRUB menu. Each recovered the original checksum and a healthy boot. The GRUB case required offline recovery. [All release test results](https://github.com/NikhilSah27/SmartConfig/releases/download/recovery-2026.12.04/recovery-test-results.json)
+
 ## Historical results with the original M6 installer
 
 On 3 December 2026 we downloaded the M6 release asset and these drill inputs from GitHub. Each completed case used a fresh Ubuntu 24.04.5 amd64 VM with UEFI, verified the installed binary, and established a healthy boot before the edit. The watcher recorded all three edits. [Tested guide revision](https://github.com/NikhilSah27/SmartConfig/blob/06bbfe9d99704b88d050366398989f4b8770e45c/check%20test%20cases/README.md)

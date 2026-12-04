@@ -10,6 +10,8 @@ The amd64 recovery update is published. It includes the GRUB diagnostic,
 the recent-file shortlist and newest-first restore history in both the CLI and
 an offline HTML report. [Debian package and installation instructions](https://github.com/NikhilSah27/SmartConfig/releases/tag/recovery-2026.12.04)
 
+All six UEFI boot drills and 85 separate file-level checks passed against the published package. [Results](../check%20test%20cases/README.md#results-with-the-recovery-update)
+
 **Where things stand (2026-12-03):**
 - **M1 to M5 are done and tagged.** M5's tag `m5` is on `8f91158`.
 - **This VM runs the package,** `smartconfig` `0.5.99+git75…9f017ab`
