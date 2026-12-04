@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -494,6 +495,9 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 	}
 	var worst check.Severity
 	var optionalUndos []*entry
+	// Emergency mode is itself boot-failure evidence. Rescue can also be
+	// entered deliberately after a healthy boot.
+	failedBoot := mode == "emergency" || (mode == "rescue" && len(failed) > 0)
 	for i := range entries {
 		e := &entries[i]
 		// Compared with the version at the line: the last healthy boot's,
@@ -518,6 +522,13 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 			e.before = &o.Change
 		}
 		e.problem, e.sev = statusProblem(ctx, c, s, e.row, e.before, atHealthyBoot && mode == "rescue")
+		if failedBoot && atHealthyBoot && from.ID == last.ID && e.sev == 0 {
+			if loss := lostConfig(c, s, *e); loss != "" {
+				e.problem = loss + " (healthy ID " + e.before.ID + ")"
+				e.sev = check.Warning
+				optionalUndos = append(optionalUndos, e)
+			}
+		}
 		worst = max(worst, e.sev)
 		if e.problem == changedBootType {
 			optionalUndos = append(optionalUndos, e)
@@ -555,9 +566,14 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 	}
 	writeUndo := func(w io.Writer) {
 		if undo == nil {
+			if len(optionalUndos) > 1 && slices.ContainsFunc(optionalUndos, func(e *entry) bool { return e.sev == check.Warning }) {
+				fmt.Fprintln(w, "\nInspect a healthy ID with sc cat ID. To recover that file, use sc restore ID.")
+			}
 			return
 		}
-		if undo.problem == changedBootType {
+		if undo.sev == check.Warning {
+			fmt.Fprintln(w, "\nIf this change caused the failure, you can restore the healthy version.")
+		} else if undo.problem == changedBootType {
 			fmt.Fprintln(w, "\nIf /boot failed to mount, you can restore the earlier fstab.")
 		} else if undo.problem == menuSyntaxUnchecked {
 			fmt.Fprintln(w, "\nIf the GRUB menu failed, you can restore its earlier version.")
@@ -666,6 +682,32 @@ func healthyLine(boots []boot.Boot, li int) (boot.Boot, bool) {
 
 const menuSyntaxUnchecked = "menu syntax unchecked"
 const changedBootType = "/boot filesystem type changed"
+
+// lostConfig identifies a loss of saved content even for paths without a
+// checker. The caller only offers it after a boot failure. A missing flag
+// or preload file can be the fix, and a removed unit may have a fallback.
+func lostConfig(c *check.Checks, s *store.Store, e entry) string {
+	if e.before.Kind != store.KindFile {
+		return ""
+	}
+	var loss string
+	switch {
+	case e.row.Kind == store.KindDeleted:
+		loss = "deleted"
+	case e.row.Kind == store.KindFile && e.row.Size == 0 && e.before.Size > 0:
+		loss = "emptied"
+	default:
+		return ""
+	}
+	checker := c.GraphInUse().Checker(e.row.Path)
+	if checker == "flag" || checker == "preload" || (loss == "deleted" && (checker == "unit" || checker == "unitdropin") && standIn(e.row.Path) != "") {
+		return ""
+	}
+	if _, err := s.Blob(e.before.Blob); err != nil {
+		return ""
+	}
+	return loss
+}
 
 // statusProblem is the PROBLEM column of a changed path: for a file with
 // a checker, the worst finding its change added, as sc edit judges an

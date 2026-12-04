@@ -1558,3 +1558,77 @@ func TestRescueMountDrills(t *testing.T) {
 		})
 	}
 }
+
+func TestRescueLostConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, before string
+		deleted, suggest   bool
+	}{
+		{"empty unchecked file", "rescue", "enabled=yes\n", false, true},
+		{"deleted unchecked file", "emergency", "enabled=yes\n", true, true},
+		{"empty checked fstab", "rescue", goodLine, false, true},
+		{"healthy normal boot", "normal", "enabled=yes\n", false, false},
+		{"no recorded failure", "rescue", "enabled=yes\n", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, fstab, home := statusEnv(t, "systemd.unit="+tc.mode+".target", false)
+			p := filepath.Join(dir, "app.conf")
+			if tc.before == goodLine {
+				p = fstab
+			}
+			good := snap(t, p, tc.before)
+			if err := boot.Record(home, "aaaaaaaa-1", "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.deleted {
+				if err := os.Remove(p); err != nil {
+					t.Fatal(err)
+				}
+				s, err := store.Open(home)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = s.Record([]store.Obs{{Path: p, Origin: store.OriginAuto}})
+				s.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				snap(t, p, "")
+			}
+			if tc.mode != "normal" && tc.name != "no recorded failure" {
+				if err := boot.Record(home, "bbbbbbbb-2", "bad", time.Now(), newestRow(t), "local-fs=failed"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			report := sc(t, "status", "--console").stdout
+			if strings.Contains(report, "  sc restore "+good+"\n") != tc.suggest {
+				t.Fatalf("unexpected report:\n%s", report)
+			}
+			if tc.suggest {
+				mustSC(t, "restore", good)
+				if b, err := os.ReadFile(p); err != nil || string(b) != tc.before {
+					t.Fatalf("restored %q, %v", b, err)
+				}
+			}
+		})
+	}
+}
+
+func TestRescueMultipleEmptiedFiles(t *testing.T) {
+	dir, _, home := statusEnv(t, "systemd.unit=rescue.target", true)
+	a, b := filepath.Join(dir, "a.conf"), filepath.Join(dir, "b.conf")
+	ga, gb := snap(t, a, "a"), snap(t, b, "b")
+	if err := boot.Record(home, "aaaaaaaa-1", "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+		t.Fatal(err)
+	}
+	snap(t, a, "")
+	snap(t, b, "")
+	if err := boot.Record(home, "bbbbbbbb-2", "bad", time.Now(), newestRow(t), "local-fs=failed"); err != nil {
+		t.Fatal(err)
+	}
+	r := sc(t, "status", "--console").stdout
+	if !strings.Contains(r, ga) || !strings.Contains(r, gb) || strings.Contains(r, "  sc restore ") {
+		t.Fatalf("unexpected report:\n%s", r)
+	}
+}
