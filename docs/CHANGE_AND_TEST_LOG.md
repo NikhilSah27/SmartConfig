@@ -3140,3 +3140,47 @@ SHA-256 `b75d5c8c4c743bccc7c4ff13aa7d802a925deb3c2fc5621271a398a98591a7c3`.
 Per-guest reports and console logs are in the evidence workspace under
 `signoff/m6-fstab-drill-fix/`. These results cover the local candidate on
 amd64 UEFI. The published M6 package predates these changes.
+
+## 2026-12-04 — Rescue assistance for recorded config file loss
+
+After a failed boot, the rescue console can compare a deleted or zero-byte
+config file with the restorable regular file at the last healthy boot.
+This also covers paths without a checker. The report shows the saved ID
+and offers a restore when there is one candidate. Checker errors and
+blockers retain priority. A normal healthy boot does not propose this
+rollback. Known flag and preload exceptions remain excluded.
+
+On the existing implementation, the following tests reproduced the missing
+suggestion for both deleted and emptied unchecked files and an emptied fstab.
+They now pass, including actually applying the suggested ID. A test with two
+emptied files checks that both healthy IDs appear without a single selection.
+
+```sh
+go test -count=1 -run '^TestRescue(LostConfig|MultipleEmptiedFiles)$' ./cmd/sc
+make fmt vet test race lab-test
+make deb
+```
+
+All Go packages, the race detector and 695 lab tests passed. Two fresh amd64
+Ubuntu UEFI guests running build `41c6402` also passed. A test-only required
+service consumed a watched config file with no SmartConfig checker. One guest
+lost its contents, the other lost the entire file. In both, scd captured the
+healthy version without a manual snapshot. Normal boot failed at the service.
+The rescue console showed the matching saved ID before authentication. Running
+the suggested restore recovered the original checksum, and each next normal
+boot was healthy with zero failed units.
+
+The guest exposed an overstatement in the boot summary. An inactive local-fs
+target can result from a required service failing. Build `d6677cc` reports
+the observed target state. The console fixtures, Go suite, race suite and lab
+tests pass with the corrected wording. The lab runner is
+`signoff/rescue-file-loss/run.py` in the evidence workspace, run with
+`LAB_REQUIRE_CLEAN=1 SC_LAB_ACCEL=kvm`. No unattended restore was applied.
+
+The final package also passed a fresh deletion drill. The first replay
+stopped in the harness because it required one particular boot verdict.
+The automatic report had already printed the correct path and healthy ID.
+An interrupted normal boot can also be recorded as never reaching multi-user.
+The corrected check accepts the observed failed-boot verdict, requires the
+path and restore ID in the console output before login, and verifies the
+restored bytes and healthy reboot. See the two d6677cc deletion records.
