@@ -26,6 +26,45 @@ class RecordedEffects(unittest.TestCase):
     def grade(self, **changes):
         return effect.assess(self.inc, dict(self.data, **changes))["outcome"]
 
+    def test_disabled_dhcp4_requires_the_same_live_interface_and_an_ipv6_only_backend(self):
+        mac = "52:54:00:12:34:56"
+        config = f"[Match]\nPermanentMACAddress={mac}\nName=enp0s1\n\n[Network]\nDHCP=yes\nLinkLocalAddressing=ipv6\n"
+        def sample(enabled):
+            return dict(dhcp4=dict(rc=0, out="true" if enabled else "false", err=""),
+                        link=dict(rc=0, out=json.dumps([dict(ifname="enp0s1", address=mac, flags=["UP", "LOWER_UP"])])),
+                        backend=["10-netplan-enp0s1.network"], network_config=config if enabled else config.replace("DHCP=yes", "DHCP=ipv6"))
+        before, after = sample(True), sample(False)
+        self.assertTrue(effect.dhcp4_disabled(before, after))
+        for field, wrong in (("dhcp4", before["dhcp4"]), ("network_config", config), ("backend", []),
+                             ("link", dict(rc=0, out='[]')), ("network_config", after["network_config"] + "Address=10.0.2.15/24\n")):
+            with self.subTest(field=field):
+                self.assertFalse(effect.dhcp4_disabled(before, dict(after, **{field: wrong})))
+
+    def test_unmatched_mac_requires_the_real_interface_and_both_generated_selectors(self):
+        original_mac, edited_mac = "52:54:00:12:34:56", "52:54:00:12:34:65"
+        def sample(mac):
+            selector = f"[Match]\nPermanentMACAddress={mac}\n"
+            return dict(match=dict(rc=0, out=json.dumps(mac), err=""), dhcp4=dict(rc=0, out="true", err=""),
+                        interfaces={"enp0s1": dict(address=original_mac, assign_type="0")},
+                        backend=["10-netplan-enp0s1.link", "10-netplan-enp0s1.network"],
+                        link_config=selector + "\n[Link]\nName=enp0s1\n",
+                        network_config=selector + "Name=enp0s1\n\n[Network]\nDHCP=yes\n")
+        before, after = sample(original_mac), sample(edited_mac)
+        def config(mac):
+            return f'        macaddress: "{mac}"\n'.encode()
+        def verifies(observed=after, edited=config(edited_mac)):
+            return effect.unmatched_mac(before, observed, config(original_mac), edited)
+        self.assertTrue(verifies())
+        self.assertTrue(verifies(dict(after, interfaces={"ens3": before["interfaces"]["enp0s1"]})))
+        competing = dict(after["interfaces"], eth1=dict(address=edited_mac, assign_type="0"))
+        for field, value in (("match", before["match"]), ("interfaces", competing), ("interfaces", {}),
+                             ("interfaces", {"ens3": dict(address=original_mac, assign_type="1")}),
+                             ("backend", []), ("network_config", before["network_config"]),
+                             ("link_config", before["link_config"]), ("dhcp4", dict(rc=0, out="false", err=""))):
+            with self.subTest(field=field, value=value):
+                self.assertFalse(verifies(dict(after, **{field: value})))
+        self.assertFalse(verifies(edited=config(edited_mac) + b"      optional: true\n"))
+
     def test_each_take_effect_class(self):
         for change, outcome in [
             ({}, "same"), (dict(applied=1), "rejected"),

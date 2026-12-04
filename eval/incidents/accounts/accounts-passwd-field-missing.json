@@ -10,6 +10,13 @@
     }
   ],
   "applies": "login",
+  "expect": [
+    {
+      "run": "runuser --login {admin} --command 'test \"$(getent passwd \"$(id -un)\" | cut -d: -f7)\" -ef /proc/$$/exe'",
+      "as_written": "the new login runs the shell named in the admin's passwd record",
+      "exit": 0
+    }
+  ],
   "cause": "The admin's passwd line lost its last field, the shell.",
   "fix": "restore",
   "guess": "blocker",

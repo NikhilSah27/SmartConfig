@@ -188,10 +188,10 @@ func TestStatusConsole(t *testing.T) {
 	}
 	for _, want := range []string{
 		"This boot:     cccccccc (rescue), root read-only\n",
-		"Failed since:  1 boot, last ", ": a mount failed, emergency mode\n",
+		"Failed since:  1 boot, last ", ": local-fs not active, emergency mode\n",
 		"\nChanged since the last healthy boot, worst first:\n",
 		"blocker fstab-source-missing, line 1  ",
-		"18 files more (sc status lists them all)\n",
+		"18 files more (sc status lists them all; sc status --suspects for leads)\n",
 		" back:\n  mount -o remount,rw /\n  sc restore " + good + "\n  sync\n  systemctl daemon-reload\n  systemctl reboot\n" +
 			"The menu shows once more: the first entry, Ubuntu, is the one.\n",
 	} {
@@ -787,21 +787,115 @@ const (
 	labBadLine = "UUID=3f6c1e2a-9b7d-4c1e-8f2a-5d6e7f8a9b0c /mnt/backup ext4 defaults 0 2\n"
 )
 
-// labRecord records data as /etc/fstab's newest version in the store at
+// labRecord records data as path's newest version in the store at
 // home, as scd would, without the file itself; it returns the row's id.
-func labRecord(t *testing.T, home, data string) string {
+func labRecord(t *testing.T, home, path, data string) string {
 	t.Helper()
 	s, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	res, err := s.Record([]store.Obs{{Path: "/etc/fstab", Origin: store.OriginAuto,
+	res, err := s.Record([]store.Obs{{Path: path, Origin: store.OriginAuto,
 		State: &fsutil.State{Kind: "file", Data: []byte(data), Meta: fsutil.Meta{Mode: 0o644}, Stable: true}}})
 	if err != nil || !res[0].Recorded {
 		t.Fatalf("record: %v %+v", err, res)
 	}
 	return res[0].Change.ID
+}
+
+// The damaged menu can fail before Linux records a failed boot. The rescue
+// console has no syntax validator or mounted /boot, but the store holds the
+// generated menu used at the healthy boot and the subsequent edit.
+func TestStatusConsoleChangedGrubMenu(t *testing.T) {
+	const path = "/boot/grub/grub.cfg"
+	const menu = "if true; then\n  if true; then\n    set timeout=0\n  fi\nfi\n"
+	broken := strings.Replace(menu, "  fi\n", "", 1)
+	for _, tc := range []struct {
+		name, mode                          string
+		healthyMenu, restored, fstabBlocker bool
+		wantMenu                            bool
+	}{
+		{"damaged menu", "rescue", true, false, false, true},
+		{"earlier version first seen after healthy boot", "rescue", false, false, false, false},
+		{"already back to healthy version", "rescue", true, true, false, false},
+		{"another change has a diagnosed blocker", "rescue", true, false, true, false},
+		{"normal boot", "normal", true, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, home := statusEnv(t, "ro systemd.unit="+tc.mode+".target", true)
+			testHookChecks = func(c *check.Checks) { c.Graph = check.DefaultGraph() }
+			fakeMounts(t, labGood, rootMount)
+			var good string
+			if tc.healthyMenu {
+				good = labRecord(t, home, path, menu)
+			}
+			fstabGood := labRecord(t, home, "/etc/fstab", labGood)
+			if err := boot.Record(home, labB1, "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.healthyMenu {
+				labRecord(t, home, path, menu)
+			}
+			if tc.fstabBlocker {
+				labRecord(t, home, "/etc/fstab", labGood+labBadLine)
+			}
+			labRecord(t, home, path, broken)
+			if tc.restored {
+				labRecord(t, home, path, menu)
+			}
+			r := sc(t, "status", "--console")
+			wantCode := 0
+			if tc.fstabBlocker {
+				wantCode = 2
+				if !strings.Contains(r.stdout, "  sc restore "+fstabGood+"\n") {
+					t.Errorf("missing fstab undo:\n%s", r.stdout)
+				}
+			}
+			heading := "To put " + path + " back:\n"
+			if strings.Contains(r.stdout, heading) != tc.wantMenu || r.code != wantCode || r.stderr != "" {
+				t.Fatalf("%+v", r)
+			}
+			if tc.wantMenu && (!strings.Contains(r.stdout, "menu syntax unchecked") ||
+				!strings.Contains(r.stdout, heading+"  mount -o remount,rw /\n  mount /boot\n  sc restore "+good+"\n  sync\n  systemctl daemon-reload\n  systemctl reboot\n")) {
+				t.Errorf("expected the stock menu recipe:\n%s", r.stdout)
+			}
+		})
+	}
+}
+
+// /boot is unmounted in the rescue boot. Without findmnt the console
+// can compare the required mount's recorded type to the healthy fstab.
+func TestStatusConsoleBootMountTypeChanged(t *testing.T) {
+	const path = "/etc/fstab"
+	const old = "/dev/null /boot ext4 defaults 0 2\n"
+	for _, tc := range []struct {
+		line   string
+		recipe bool
+	}{
+		{"/dev/null /boot xfs defaults 0 2\n", true},
+		{"/dev/null /boot xfs nofail 0 2\n", false},
+		{"/dev/null /boot auto defaults 0 2\n", false},
+		{"/dev/null /boot ext3 defaults 0 2\n", false},
+		{"/dev/zero /boot xfs defaults 0 2\n", false},
+		{"/dev/null /boot xfs defaults 0 2\n" + old, false},
+	} {
+		t.Run(strings.TrimSpace(tc.line), func(t *testing.T) {
+			_, _, home := statusEnv(t, "ro fstab=no systemd.unit=rescue.target", true)
+			testHookChecks = func(c *check.Checks) { c.Graph = check.DefaultGraph() }
+			fakeMounts(t, tc.line, rootMount)
+			good := labRecord(t, home, path, old)
+			if err := boot.Record(home, labB1, "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+				t.Fatal(err)
+			}
+			labRecord(t, home, path, tc.line)
+			r := sc(t, "status", "--console")
+			recipe := "To put /etc/fstab back:\n  mount -o remount,rw /\n  sc restore " + good + "\n  sync\n  systemctl daemon-reload\n  systemctl reboot\n"
+			if r.code != 0 || r.stderr != "" || strings.Contains(r.stdout, recipe) != tc.recipe {
+				t.Fatalf("%+v", r)
+			}
+		})
+	}
 }
 
 // labConsole is sc status --console as the lab's guest prints it from the
@@ -831,10 +925,10 @@ func labConsole(t *testing.T, outcome string) (out string, ids map[string]string
 	testHookChecks = func(c *check.Checks) { hook(c); c.Graph = g }
 
 	t0 := time.Now().Add(-time.Hour)
-	good := labRecord(t, home, labGood)
+	good := labRecord(t, home, "/etc/fstab", labGood)
 	boot.Seen(home, labB1, t0)
 	boot.Record(home, labB1, "ok", t0.Add(2*time.Minute), newestRow(t), "local-fs=active emergency=inactive rescue=inactive failed-units=0")
-	bad := labRecord(t, home, labGood+labBadLine)
+	bad := labRecord(t, home, "/etc/fstab", labGood+labBadLine)
 	boot.Seen(home, labB2, t0.Add(20*time.Minute))
 	switch outcome {
 	case "b":
@@ -893,8 +987,8 @@ func TestStatusConsoleLab(t *testing.T) {
 	const login = "At a \"login:\" prompt instead of \"#\": log in, then put sudo before each.\n"
 	for _, tc := range []struct{ outcome, golden, head, why, remount string }{
 		{"a", "console-rescue-a.golden", "This boot:     <B3:8> (rescue), root read-only\n", ": never reached multi-user\n", "  mount -o remount,rw /\n"},
-		{"b", "console-rescue-b.golden", "This boot:     <B3:8> (rescue), root read-only\n", ": a mount failed, emergency mode\n", "  mount -o remount,rw /\n"},
-		{"c", "console-rescue-c.golden", "This boot:     <B3:8> (rescue), root read-only\n", ": a mount failed\n", "  mount -o remount,rw /\n"},
+		{"b", "console-rescue-b.golden", "This boot:     <B3:8> (rescue), root read-only\n", ": local-fs not active, emergency mode\n", "  mount -o remount,rw /\n"},
+		{"c", "console-rescue-c.golden", "This boot:     <B3:8> (rescue), root read-only\n", ": local-fs not active\n", "  mount -o remount,rw /\n"},
 		{"emergency", "console-emergency.golden", "This boot:     <B2:8> (emergency), root read-write\n", "", ""},
 	} {
 		out, ids := labConsole(t, tc.outcome)
@@ -1432,5 +1526,190 @@ func TestStatusBeforeByRowMode(t *testing.T) {
 	r := sc(t, "status")
 	if r.code != 0 || !strings.Contains(r.stdout, changed+" ") || strings.Contains(r.stdout, "sudoers-mode") {
 		t.Errorf("%+v", r)
+	}
+}
+
+func TestRescueMountDrills(t *testing.T) {
+	for _, tc := range []struct {
+		name, entry, rule string
+		wantUndo          bool
+	}{
+		{"tmpfs size", "tmpfs TARGET tmpfs size=bogus", "fstab-tmpfs-size", true},
+		{"bind types", "SOURCE TARGET none bind", "fstab-bind-type", true},
+		{"manual mount", "tmpfs TARGET tmpfs noauto,size=bogus", "fstab-tmpfs-size", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, fstab, home := statusEnv(t, "ro fstab=no systemd.unit=rescue.target", true)
+			source := filepath.Join(dir, "source")
+			if err := os.WriteFile(source, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			good := snap(t, fstab, goodLine)
+			if err := boot.Record(home, "aaaaaaaa-1", "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+				t.Fatal(err)
+			}
+			entry := strings.NewReplacer("SOURCE", source, "TARGET", dir).Replace(tc.entry)
+			snap(t, fstab, goodLine+entry+" 0 0\n")
+			result := sc(t, "status", "--console")
+			if !strings.Contains(result.stdout, tc.rule) || strings.Contains(result.stdout, "  sc restore ") != tc.wantUndo ||
+				tc.wantUndo && !strings.Contains(result.stdout, "  sc restore "+good+"\n") {
+				t.Fatalf("unexpected rescue report: %s", result.stdout)
+			}
+		})
+	}
+}
+
+func TestRescueLostConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, before string
+		deleted, suggest   bool
+	}{
+		{"empty unchecked file", "rescue", "enabled=yes\n", false, true},
+		{"deleted unchecked file", "emergency", "enabled=yes\n", true, true},
+		{"empty checked fstab", "rescue", goodLine, false, true},
+		{"healthy normal boot", "normal", "enabled=yes\n", false, false},
+		{"no recorded failure", "rescue", "enabled=yes\n", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, fstab, home := statusEnv(t, "systemd.unit="+tc.mode+".target", false)
+			p := filepath.Join(dir, "app.conf")
+			if tc.before == goodLine {
+				p = fstab
+			}
+			good := snap(t, p, tc.before)
+			if err := boot.Record(home, "aaaaaaaa-1", "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.deleted {
+				if err := os.Remove(p); err != nil {
+					t.Fatal(err)
+				}
+				s, err := store.Open(home)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = s.Record([]store.Obs{{Path: p, Origin: store.OriginAuto}})
+				s.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				snap(t, p, "")
+			}
+			if tc.mode != "normal" && tc.name != "no recorded failure" {
+				if err := boot.Record(home, "bbbbbbbb-2", "bad", time.Now(), newestRow(t), "local-fs=failed"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			report := sc(t, "status", "--console").stdout
+			if strings.Contains(report, "  sc restore "+good+"\n") != tc.suggest {
+				t.Fatalf("unexpected report:\n%s", report)
+			}
+			if tc.suggest {
+				mustSC(t, "restore", good)
+				if b, err := os.ReadFile(p); err != nil || string(b) != tc.before {
+					t.Fatalf("restored %q, %v", b, err)
+				}
+			}
+		})
+	}
+}
+
+func TestRescueMultipleEmptiedFiles(t *testing.T) {
+	dir, _, home := statusEnv(t, "systemd.unit=rescue.target", true)
+	a, b := filepath.Join(dir, "a.conf"), filepath.Join(dir, "b.conf")
+	ga, gb := snap(t, a, "a"), snap(t, b, "b")
+	if err := boot.Record(home, "aaaaaaaa-1", "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+		t.Fatal(err)
+	}
+	snap(t, a, "")
+	snap(t, b, "")
+	if err := boot.Record(home, "bbbbbbbb-2", "bad", time.Now(), newestRow(t), "local-fs=failed"); err != nil {
+		t.Fatal(err)
+	}
+	r := sc(t, "status", "--console").stdout
+	if !strings.Contains(r, ga) || !strings.Contains(r, gb) || strings.Contains(r, "  sc restore ") {
+		t.Fatalf("unexpected report:\n%s", r)
+	}
+}
+
+func TestStatusSuspectsRanksAndLimitsManualChecks(t *testing.T) {
+	dir, fstab, home := statusEnv(t, "systemd.unit=emergency.target", true)
+	good := snap(t, fstab, goodLine)
+	files := make([]string, 5)
+	original := make([]string, len(files))
+	changed := make([]string, len(files))
+	for i := range files {
+		files[i] = filepath.Join(dir, fmt.Sprintf("service %d.conf", i))
+		original[i] = snap(t, files[i], "enabled=yes\n")
+	}
+	if err := boot.Record(home, "aaaaaaaa-1", "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+		t.Fatal(err)
+	}
+	bad := snap(t, fstab, badLine)
+	for i, p := range files {
+		changed[i] = snap(t, p, "")
+	}
+	r := sc(t, "status", "--suspects")
+	if r.code != 2 || !strings.Contains(r.stdout, "Strongest finding") || !strings.Contains(r.stdout, "sc diff "+good+" "+bad) || strings.Contains(r.stdout, files[1]) || strings.Contains(r.stdout, "sc restore ") {
+		t.Fatalf("%+v", r)
+	}
+	first := strings.Index(r.stdout, fstab)
+	for _, i := range []int{4, 3, 2} {
+		at := strings.Index(r.stdout, files[i])
+		if at <= first || !strings.Contains(r.stdout, "sc diff "+original[i]+" "+changed[i]) {
+			t.Fatal(r.stdout)
+		}
+		first = at
+	}
+	if r := sc(t, "status", "--console"); !strings.Contains(r.stdout, "sc status --suspects") || screenRows(r.stdout) > 20 {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestStatusSuspectsLabelsOrdinaryChanges(t *testing.T) {
+	dir, _, home := statusEnv(t, "systemd.unit=rescue.target", true)
+	p := filepath.Join(dir, "daemon.conf")
+	before := snap(t, p, "one\n")
+	if err := boot.Record(home, "aaaaaaaa-1", "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+		t.Fatal(err)
+	}
+	after := snap(t, p, "two\n")
+	r := sc(t, "status", "--suspects")
+	if r.code != 0 || !strings.Contains(r.stdout, "Recent changes to inspect") || !strings.Contains(r.stdout, "sc diff "+before+" "+after) || strings.Contains(r.stdout, "Strongest finding") {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestStatusSuspectsDeletedFileHasUsableInspection(t *testing.T) {
+	dir, _, home := statusEnv(t, "systemd.unit=emergency.target", true)
+	p := filepath.Join(dir, "daemon config")
+	id := snap(t, p, "enabled=yes\n")
+	if err := boot.Record(home, "aaaaaaaa-1", "ok", time.Now(), newestRow(t), "local-fs=active"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Record([]store.Obs{{Path: p, Origin: store.OriginAuto}})
+	s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := sc(t, "status", "--suspects").stdout
+	for _, want := range []string{"sc log -- " + shellQuote(p), "Healthy version: " + id, "sc cat " + id} {
+		if !strings.Contains(out, want) {
+			t.Fatal(out)
+		}
+	}
+	if strings.Contains(out, "sc diff ") {
+		t.Fatal(out)
+	}
+	if got := mustSC(t, "cat", id); got != "enabled=yes\n" {
+		t.Fatal(got)
 	}
 }

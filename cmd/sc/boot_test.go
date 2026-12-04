@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -212,5 +213,90 @@ func TestBootMenuFlagRealEditenv(t *testing.T) {
 	}
 	if note := menuFlag(context.Background(), false); note != "" || list() != "" {
 		t.Fatalf("unset: %q, list %q", note, list())
+	}
+}
+
+func TestOfflineGrubEmptyAndUnknown(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"etc", "boot/grub", "var/lib/smartconfig"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, value := range map[string]string{"etc/fstab": "# root only\n", "boot/grub/grub.cfg": ""} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(value), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "var/lib/smartconfig/changes.db"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := sc(t, "grub-report", "--root", root)
+	if r.code != 2 || !strings.Contains(r.stdout, "env SC_HOME="+shellQuote(filepath.Join(root, "var/lib/smartconfig"))+" sc log -n 5") || !strings.Contains(r.stdout, "no commands") || strings.Contains(r.stdout, "sc restore ") {
+		t.Fatalf("%+v", r)
+	}
+	if err := os.WriteFile(filepath.Join(root, "boot/grub/grub.cfg"), []byte("configfile ($root)/custom/menu.cfg\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	r = sc(t, "grub-report", "--root", root)
+	if r.code != 1 || !strings.Contains(r.stdout, "unverified") {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestVerdictCapturesGeneratedMenu(t *testing.T) {
+	home := bootEnv(t, "active\\ninactive\\ninactive\\n", 0)
+	mustSC(t, "init")
+	p := filepath.Join(filepath.Dir(grubenvPath), "grub.cfg")
+	if err := os.WriteFile(p, []byte("set default=0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mustSC(t, "boot", "verdict")
+	b, err := os.ReadFile(filepath.Join(home, grubBaseline))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v grubStamp
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.Boot != "b0b0-1" || !menuID.MatchString(v.Snapshot) || v.Menu != sumMenu([]byte("set default=0\n")) {
+		t.Fatalf("%+v", v)
+	}
+	if got := mustSC(t, "cat", v.Snapshot); got != "set default=0\n" {
+		t.Fatal(got)
+	}
+}
+
+func TestGrubReportDefaultsAndUnmountedBoot(t *testing.T) {
+	root := t.TempDir()
+	write := func(path, value string) {
+		t.Helper()
+		p := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const generated = "configfile ($root)/custom/menu.cfg\n"
+	const id = "boot-test"
+	write("etc/fstab", "# no separate mounts\n")
+	write("boot/grub/grub.cfg", generated)
+	write("etc/default/grub", "GRUB_TIMEOUT=2\n")
+	home := filepath.Join(root, "var/lib/smartconfig")
+	write("var/lib/smartconfig/boots", id+" ok 1 1 local-fs=active\n")
+	if err := saveGrubStamp(home, &grubStamp{Boot: id, Menu: sumMenu([]byte(generated)), Defaults: sumMenu([]byte("GRUB_TIMEOUT=5\n"))}); err != nil {
+		t.Fatal(err)
+	}
+	r := sc(t, "grub-report", "--root", root)
+	if r.code != 1 || !strings.Contains(r.stdout, "/etc/default/grub changed") || strings.Contains(r.stdout, "sc restore ") {
+		t.Fatalf("%+v", r)
+	}
+	write("etc/fstab", "UUID=missing /boot ext4 defaults 0 2\n")
+	r = sc(t, "grub-report", "--root", root)
+	if r.code != 1 || !strings.Contains(r.stderr, "mount the installed /boot") || strings.Contains(r.stdout, "missing") {
+		t.Fatalf("%+v", r)
 	}
 }

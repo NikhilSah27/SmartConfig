@@ -6,7 +6,17 @@ after every step. For the full history, decisions and recovery guide see
 
 ## Now
 
-**Where things stand (2026-12-02):**
+The local amd64 candidate includes `sc report`. It opens with completed
+restores in newest-first order. Choose a number in the terminal or expand
+an entry in the offline HTML export to review the changes.
+
+The local candidate also provides `sc status --suspects` for manual investigation of recent configuration changes.
+
+The local GRUB diagnosis candidate passed an offline recovery drill on Ubuntu
+24.04.5 amd64 UEFI with separate /boot. See the 2026-12-04 GRUB entry in
+[the change and test log](CHANGE_AND_TEST_LOG.md).
+
+**Where things stand (2026-12-03):**
 - **M1 to M5 are done and tagged.** M5's tag `m5` is on `8f91158`.
 - **This VM runs the package,** `smartconfig` `0.5.99+git75…9f017ab`
   (the round's build). Its scd runs from `/usr/lib/systemd/system`,
@@ -47,12 +57,32 @@ after every step. For the full history, decisions and recovery guide see
   read-only boot evidence. Step 5 is complete. The owner accepted the
   access-loss transcripts and harmless exposure fixture alongside the live
   UEFI service tests. Step 6 passed the archived boot replays, QMP snapshot
-  experiment and authenticated reboot check. Eight of 17 steps are complete.
-  Step 7 is in progress. 45 of 85 cases (52.9%) have independently replayed
-  candidate labels, including all 15 designated harmless controls. Fstab, GRUB,
-  hosts, sysctl and udev meet their coverage minimums. Of the original 83
-  cases, 43 have been measured. The remaining 40 need measurements
-  before the accuracy run. See the [change and test log](CHANGE_AND_TEST_LOG.md).
+  experiment and authenticated reboot check. Steps 0–11 and the step 13 baseline report are complete.
+  Step 7 froze 85 reviewed labels, including all 15 designated harmless controls.
+  The frozen set passed archive replay and met every consumer coverage minimum.
+  All 83 original IDs have reviewed current definitions. Six use revised criteria
+  for the login shell, shadow marker, private PAM service, empty preload marker,
+  standalone sudoers drop-in and standalone main sudoers policy.
+  Step 8 measured all 85 cases against the installed package. The watcher recorded
+  all 80 applicable changes. Of 82 restore attempts, 81 recovered stock and passed
+  guest health checks. In #50 the parent ownership check refused the write. The
+  harness repaired the private PAM fixture and verified guest health. All 15 harmless
+  controls were clean. Step 10 checked 1,064 generated cases across 26 guest files.
+  All 331 neutral cases were clean. The guest replay matched the original run.
+  Step 11 passed the packaged rescue scenario in UEFI (10m29s) and
+  BIOS (11m14s). Both authenticated, restored stock and verified healthy boots
+  on the same package. The independent boot ledger resolved the BIOS report
+  timing difference, and the corrected check also passed on the original UEFI
+  evidence. Four of five step 12 UEFI paths have verdicts. The missing
+  data-device path recovered. The separate boot-mount failure and both
+  root-UUID paths failed at the automatic menu. The damaged-menu path
+  stopped during setup and has no verdict. The [step 13 baseline](../eval/REPORT.md)
+  reproduced byte for byte from the 85 catalogue cases and 1,064
+  generated cases measured on the pre-triage package. A review identified 23 distinct misses and 17 severity mismatches.
+  Two new checker rules cover the two GRUB root UUID cases and the single-uplink
+  Netplan MAC typo. Both have regression tests. Candidate guest measurements
+  and the release tag are pending.
+  See the [frozen labels](../eval/labels.json) and [change and test log](CHANGE_AND_TEST_LOG.md).
 - **M7 (`sc why`, a local model) is not planned yet.** It needs your
   decisions first: the runtime, the model and its licence, packaging, and
   an exception to the one-binary and dependency rules.

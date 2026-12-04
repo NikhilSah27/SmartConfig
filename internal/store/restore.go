@@ -79,7 +79,7 @@ func (s *Store) Restore(id string) (restored Change, prev *Change, err error) {
 		if testHookBeforeRestoreLock != nil {
 			testHookBeforeRestoreLock()
 		}
-		restored, wrote, err = s.commitRestore(src, data, prev != nil, stamp, pending)
+		restored, wrote, err = s.commitRestore(src, data, prev, stamp, pending)
 		if !retryable(err) || attempt == maxAttempts {
 			break
 		}
@@ -223,13 +223,16 @@ func (s *Store) savePreRestore(src Change) (*Change, fsutil.Stamp, error) {
 // lock to record it (the watcher) waits for this commit and finds the
 // restore row. It first checks that the path is still the version
 // savePreRestore saved (existed and stamp), and returns errChanged if not.
-func (s *Store) commitRestore(src Change, data []byte, existed bool, stamp fsutil.Stamp, pending *fsutil.Pending) (restored Change, wrote bool, err error) {
+func (s *Store) commitRestore(src Change, data []byte, prev *Change, stamp fsutil.Stamp, pending *fsutil.Pending) (restored Change, wrote bool, err error) {
 	restored = Change{
 		Path: src.Path, Kind: src.Kind, Blob: src.Blob, Target: src.Target, Size: src.Size,
 		Mode: src.Mode, UID: src.UID, GID: src.GID,
 		Origin: OriginRestore, Intent: "restored from " + src.ID,
 	}
-	wrote, err = s.commitWrite(&restored, data, existed, stamp, false, func() error {
+	wrote, err = s.commitWrite(&restored, data, prev != nil, stamp, false, func(ctx context.Context, conn *sql.Conn) error {
+		if err := recordRestorePair(ctx, conn, restored.ID, prev); err != nil {
+			return err
+		}
 		switch src.Kind {
 		case KindLink:
 			return fsutil.SymlinkAtomic(src.Path, src.Target, src.UID, src.GID)
@@ -250,7 +253,7 @@ func (s *Store) commitRestore(src Change, data []byte, existed bool, stamp fsuti
 // already does: "did not exist" for a path with no rows, else "deleted".
 // data is a file row's content: its blob is put again under the lock if
 // sc prune deleted it meanwhile (M5 follow-up 2).
-func (s *Store) commitWrite(c *Change, data []byte, existed bool, stamp fsutil.Stamp, absentFirst bool, write func() error) (wrote bool, err error) {
+func (s *Store) commitWrite(c *Change, data []byte, existed bool, stamp fsutil.Stamp, absentFirst bool, write func(context.Context, *sql.Conn) error) (wrote bool, err error) {
 	err = s.writeTx(true, func(ctx context.Context, conn *sql.Conn) error {
 		st, err := fsutil.LstatStamp(c.Path)
 		switch {
@@ -294,7 +297,7 @@ func (s *Store) commitWrite(c *Change, data []byte, existed bool, stamp fsutil.S
 		if err := insertTx(ctx, conn, c); err != nil {
 			return err
 		}
-		if err := write(); err != nil {
+		if err := write(ctx, conn); err != nil {
 			return err
 		}
 		wrote = true

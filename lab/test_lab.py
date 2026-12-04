@@ -314,6 +314,14 @@ class TestMux(unittest.TestCase):
         self.assertTrue(wait_until(lambda: b"reconnected" in self.read("mux.log")))
         self.assertEqual(mux._ser.gettimeout(), 10)  # the new connection as well
 
+    def test_credential_reaches_guest_and_only_redaction_reaches_input_evidence(self):
+        mux = self.start()
+        secret = "fixture-password"
+        self.assertTrue(console.Console(mux=mux).send_secret(secret))
+        self.assertEqual(self.qemu.conn.recv(128), (secret + "\r").encode())
+        self.assertEqual([(e.kind, e.data) for e in mux.inputs()], [("credential", "[redacted]")])
+        self.assertRegex(self.read("input.log"), rb"^\+\d+\.\d+ credential \[redacted\]\n$")
+
     def test_a_mark_waits_for_what_is_unread(self):
         # The old boot's last line, and the mark taken right behind it
         # from another thread: the line belongs before the mark.
@@ -746,6 +754,27 @@ class TestMenu(unittest.TestCase):
         menu = console.parse_menu(cleaned("q5-menu-rescue.raw"))
         self.assertEqual((menu.selected, menu.gone), (3, True))
 
+    def test_serial_menu_without_countdown_keeps_the_initial_entries(self):
+        target = "SmartConfig rescue"
+        # GRUB paints each option in a 76-column slot, clears two
+        # full-width footer rows, then repaints the old and new selection.
+        def row(title):
+            return title.ljust(76)
+
+        initial = ["GNU GRUB  version 2.12", row("*Ubuntu"), row(" " + target)]
+        footer = [" " * 79, " " * 79]
+        redraw = [row(" Ubuntu"), row("*" + target)]
+        menu = console.parse_menu(initial + footer + redraw)
+        self.assertEqual(menu.entries, ["Ubuntu", target])
+        self.assertEqual((menu.selected, menu.countdown), (1, None))
+
+        # Blank option slots have the same width as titles. Genuine duplicate
+        # titles in the initial drawing must still prevent pressing Enter.
+        duplicate = initial + [row(""), row(""), row(" " + target)]
+        menu = console.parse_menu(duplicate + footer + redraw)
+        with self.assertRaisesRegex(console.MenuError, "2 menu entries"):
+            console.pick(target, lambda: menu, lambda key: self.fail(key))
+
     def test_ctrl_n_capture(self):
         menu = console.parse_menu(cleaned("s2-uefi-menu-ctrln.raw"))
         self.assertEqual(len(menu.entries), 4)
@@ -1064,6 +1093,18 @@ class TestClassify(unittest.TestCase):
         ):
             end = console.classify_boot(text)
             self.assertEqual((end.kind, end.retry, len(end.devices)), ("emergency", retry, devices), text)
+
+    def test_missing_root_initramfs_is_a_terminal_boot_outcome(self):
+        serial = "ALERT! UUID=missing does not exist. Dropping to a shell!\n(initramfs) "
+        end = console.classify_boot(serial)
+        self.assertEqual((end.kind, end.retry, end.line), ("initramfs", None, "(initramfs) "))
+        self.assertIsNone(console.classify_boot("starting initramfs tools\n"))
+        self.assertEqual(console.classify_boot("sclab login: \n" + serial).kind, "login")
+
+    def test_unrelated_timeout_prevents_a_slow_udev_retry(self):
+        text = self.timed_out("dev-ttyS0.device - /dev/ttyS0")
+        text += self.timed_out("dev-data.device - /dev/disk/by-label/backup")
+        self.assertIsNone(console.classify_boot(text + self.EMERGENCY).retry)
 
     def test_the_mode_line_before_the_prompt_names_it(self):
         # rescue.target was on its way when local-fs.target failed: the

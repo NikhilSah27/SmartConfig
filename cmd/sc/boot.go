@@ -99,8 +99,12 @@ func runBootVerdict(cmd *cobra.Command, args []string) error {
 	// The newest row, the line between what this boot came up with and
 	// what changed after; -1 when the store cannot be read (sc status then
 	// looks further back), never 0, which would mean "every row".
+	var menu *grubStamp
 	row := int64(-1)
 	if s, err := openStore(); err == nil {
+		if verdict == "ok" {
+			menu = healthyGrubStamp(id, s)
+		}
 		if n, err := s.NewestRowID(); err == nil {
 			row = n
 		}
@@ -111,6 +115,11 @@ func runBootVerdict(cmd *cobra.Command, args []string) error {
 	}
 	if err := boot.Record(store.Home(), id, verdict, time.Now(), row, why); err != nil {
 		return err
+	}
+	if menu != nil {
+		if err := saveGrubStamp(store.Home(), menu); err != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "GRUB comparison unavailable: %v\n", err)
+		}
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "boot %s: %s (%s)\n", id, verdict, why)
 	// ok clears the flag. bad sets it again, in case seen could not (its

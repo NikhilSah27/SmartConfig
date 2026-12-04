@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -62,7 +63,7 @@ func storeSpace(out io.Writer) {
 }
 
 func newStatusCmd() *cobra.Command {
-	var console bool
+	var console, suspects bool
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Say what changed since the last healthy boot, and how to undo it",
@@ -70,12 +71,16 @@ func newStatusCmd() *cobra.Command {
 failed since, and list each recorded file that changed since that boot,
 newest first, with the worst problem its change added. For the newest
 change that added a blocker or an error, it gives the commands that put
-the file back as it was. Exit status 2 when a boot failed since the last
+the file back as it was. In rescue mode, it can also show how to restore a changed GRUB menu
+or /boot filesystem type from a healthy boot when validation is unavailable.
+Exit status 2 when a boot failed since the last
 healthy one or a change added a blocker or an error.`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return runStatus(cmd, console) },
+		RunE: func(cmd *cobra.Command, args []string) error { return runStatus(cmd, console, suspects) },
 	}
 	cmd.Flags().BoolVar(&console, "console", false, "the rescue console's form: sc's own rules only, worst first, fits 80x25")
+	cmd.Flags().BoolVar(&suspects, "suspects", false, "inspect the strongest finding and up to three other recently changed files")
+	cmd.MarkFlagsMutuallyExclusive("console", "suspects")
 	return cmd
 }
 
@@ -280,17 +285,19 @@ func consoleProblem(e entry) string {
 
 // entry is one changed file of sc status.
 type entry struct {
-	row     store.Row
-	before  *store.Change // the version to compare with and put back; deleted: new since; nil: none known
-	problem string
-	sev     check.Severity
+	possibleCause bool // change for which rescue offers a conditional undo
+	healthyBefore bool // before is the recorded state at the last healthy boot
+	row           store.Row
+	before        *store.Change // the version to compare with and put back; deleted: new since; nil: none known
+	problem       string
+	sev           check.Severity
 }
 
 // consoleHead is how long the rescue console waits for the whole report
 // before it shows the header so far; tests change it.
 var consoleHead = 2 * time.Second
 
-func runStatus(cmd *cobra.Command, console bool) (err error) {
+func runStatus(cmd *cobra.Command, console, suspects bool) (err error) {
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	var report bytes.Buffer
@@ -491,6 +498,10 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		c.Run.Dirs = []string{}
 	}
 	var worst check.Severity
+	var optionalUndos []*entry
+	// Emergency mode is itself boot-failure evidence. Rescue can also be
+	// entered deliberately after a healthy boot.
+	failedBoot := mode == "emergency" || (mode == "rescue" && len(failed) > 0)
 	for i := range entries {
 		e := &entries[i]
 		// Compared with the version at the line: the last healthy boot's,
@@ -510,11 +521,28 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		if err != nil {
 			return err
 		}
+		atHealthyBoot := bounded && e.before != nil
+		e.healthyBefore = atHealthyBoot && from.ID == last.ID
 		if e.before == nil && (o.Kind == store.KindDeleted || o.RowID != e.row.RowID) {
 			e.before = &o.Change
 		}
-		e.problem, e.sev = statusProblem(ctx, c, s, e.row, e.before)
+		e.problem, e.sev = statusProblem(ctx, c, s, e.row, e.before, atHealthyBoot && mode == "rescue")
+		if failedBoot && atHealthyBoot && from.ID == last.ID && e.sev == 0 {
+			if loss := lostConfig(c, s, *e); loss != "" {
+				e.problem = loss + " (healthy ID " + e.before.ID + ")"
+				e.sev = check.Warning
+				optionalUndos = append(optionalUndos, e)
+			}
+		}
 		worst = max(worst, e.sev)
+		if e.problem == changedBootType {
+			optionalUndos = append(optionalUndos, e)
+		} else if mode == "rescue" && e.row.Path == "/boot/grub/grub.cfg" && e.problem == menuSyntaxUnchecked &&
+			atHealthyBoot && e.before.Kind == store.KindFile && e.before.Blob != e.row.Blob {
+			if _, err := s.Blob(e.before.Blob); err == nil {
+				optionalUndos = append(optionalUndos, e)
+			}
+		}
 	}
 	// The undo is for the newest change that added a blocker, else the
 	// newest that added an error: a newer error must not take the undo
@@ -524,6 +552,27 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		if entries[i].sev >= check.Error && (undo == nil || entries[i].sev > undo.sev) {
 			undo = &entries[i]
 		}
+	}
+
+	if undo == nil && len(optionalUndos) == 1 {
+		undo = optionalUndos[0]
+	}
+
+	var leads []entry
+	if suspects || failedBoot {
+		for _, e := range optionalUndos {
+			e.possibleCause = true
+		}
+		leads = inspectionLeads(entries)
+	}
+	if suspects {
+		if !bounded {
+			fmt.Fprintln(out, "\nRecent store history; the healthy boot boundary is unknown.")
+		} else {
+			fmt.Fprintf(out, "\nChanges since %s.\n", since)
+		}
+		printInspection(out, s, leads)
+		return exit(worst)
 	}
 
 	// The menu flag is still set, so the next boot shows the menu, when a
@@ -537,14 +586,28 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 			menuSet = true
 		}
 	}
+	writeUndo := func(w io.Writer) {
+		if undo == nil {
+			if len(optionalUndos) > 1 && slices.ContainsFunc(optionalUndos, func(e *entry) bool { return e.sev == check.Warning }) {
+				fmt.Fprintln(w, "\nInspect a healthy ID with sc cat ID. To recover that file, use sc restore ID.")
+			}
+			return
+		}
+		if undo.sev == check.Warning {
+			fmt.Fprintln(w, "\nIf this change caused the failure, you can restore the healthy version.")
+		} else if undo.problem == changedBootType {
+			fmt.Fprintln(w, "\nIf /boot failed to mount, you can restore the earlier fstab.")
+		} else if undo.problem == menuSyntaxUnchecked {
+			fmt.Fprintln(w, "\nIf the GRUB menu failed, you can restore its earlier version.")
+		}
+		statusUndo(w, c, *undo, during, mode, ro, console, menuSet)
+	}
 	if console {
 		// Worst first, so what matters is on screen; then newest first.
 		shown := append([]entry(nil), entries...)
 		sort.SliceStable(shown, func(i, j int) bool { return shown[i].sev > shown[j].sev })
 		var undoText bytes.Buffer
-		if undo != nil {
-			statusUndo(&undoText, c, *undo, during, mode, ro, console, menuSet)
-		}
+		writeUndo(&undoText)
 		title := fmt.Sprintf("\nChanged since %s, worst first:\n", since)
 		switch {
 		case !bounded && bootsErr != nil:
@@ -568,13 +631,20 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		}
 		for i, e := range shown {
 			if i == rows {
-				fmt.Fprintf(out, "%s more (sc status lists them all)\n", count(len(shown)-i, "file"))
+				if len(leads) > 1 {
+					fmt.Fprintf(out, "%s more (sc status lists them all; sc status --suspects for leads)\n", count(len(shown)-i, "file"))
+				} else {
+					fmt.Fprintf(out, "%s more (sc status lists them all)\n", count(len(shown)-i, "file"))
+				}
 				break
 			}
 			// With the date: in S3, "053fdf 21:06" was the evening before
 			// (M4 follow-up 7).
 			prefix := fmt.Sprintf("%s %s  %-*s  ", e.row.ID, time.Unix(e.row.TS, 0).Local().Format("01-02 15:04"), w, consoleProblem(e))
 			fmt.Fprintf(out, "%s%s\n", prefix, fit(prefix, show(e.row.Path)))
+		}
+		if len(leads) > 1 && len(shown) <= rows {
+			fmt.Fprintln(out, "Inspect recent changes manually: sc status --suspects")
 		}
 		out.Write(undoText.Bytes())
 		return exit(worst)
@@ -597,9 +667,10 @@ func runStatus(cmd *cobra.Command, console bool) (err error) {
 		}
 		tw.Flush()
 	}
-	if undo != nil {
-		statusUndo(out, c, *undo, during, mode, ro, console, menuSet)
+	if failedBoot && len(leads) > 0 {
+		printInspection(out, s, leads)
 	}
+	writeUndo(out)
 	return exit(worst)
 }
 
@@ -641,6 +712,35 @@ func healthyLine(boots []boot.Boot, li int) (boot.Boot, bool) {
 	return boot.Boot{}, false
 }
 
+const menuSyntaxUnchecked = "menu syntax unchecked"
+const changedBootType = "/boot filesystem type changed"
+
+// lostConfig identifies a loss of saved content even for paths without a
+// checker. The caller only offers it after a boot failure. A missing flag
+// or preload file can be the fix, and a removed unit may have a fallback.
+func lostConfig(c *check.Checks, s *store.Store, e entry) string {
+	if e.before.Kind != store.KindFile {
+		return ""
+	}
+	var loss string
+	switch {
+	case e.row.Kind == store.KindDeleted:
+		loss = "deleted"
+	case e.row.Kind == store.KindFile && e.row.Size == 0 && e.before.Size > 0:
+		loss = "emptied"
+	default:
+		return ""
+	}
+	checker := c.GraphInUse().Checker(e.row.Path)
+	if checker == "flag" || checker == "preload" || (loss == "deleted" && (checker == "unit" || checker == "unitdropin") && standIn(e.row.Path) != "") {
+		return ""
+	}
+	if _, err := s.Blob(e.before.Blob); err != nil {
+		return ""
+	}
+	return loss
+}
+
 // statusProblem is the PROBLEM column of a changed path: for a file with
 // a checker, the worst finding its change added, as sc edit judges an
 // edit (before is the version it is compared with); else what the row is.
@@ -652,7 +752,7 @@ func healthyLine(boots []boot.Boot, li int) (boot.Boot, bool) {
 // directory, which systemd reads in its place: the package's under
 // /usr/lib once it has taken over a hand install (M5's sign-off), the
 // distribution's once an override goes; the undo would hide it again.
-func statusProblem(ctx context.Context, c *check.Checks, s *store.Store, r store.Row, before *store.Change) (string, check.Severity) {
+func statusProblem(ctx context.Context, c *check.Checks, s *store.Store, r store.Row, before *store.Change, healthyRescue bool) (string, check.Severity) {
 	checker := c.GraphInUse().Checker(r.Path)
 	checked := checker != ""
 	switch r.Kind {
@@ -690,8 +790,11 @@ func statusProblem(ctx context.Context, c *check.Checks, s *store.Store, r store
 		return "not checked", 0
 	}
 	var had []check.Finding
+	var bootTypeChanged bool
 	if before != nil && before.Kind == store.KindFile {
 		if b, err := s.Blob(before.Blob); err == nil {
+			bootTypeChanged = healthyRescue && checker == "fstab" && r.Path == "/etc/fstab" && len(rep.Notes) > 0 &&
+				check.BootMountTypeChanged(b, data)
 			if hr, err := c.CheckVersion(ctx, r.Path, b, check.Meta{Mode: before.Mode, UID: before.UID, GID: before.GID}); err == nil {
 				had = hr.Findings
 			}
@@ -703,6 +806,10 @@ func statusProblem(ctx context.Context, c *check.Checks, s *store.Store, r store
 		switch {
 		case rep.Unchecked:
 			return "not checked", 0
+		case bootTypeChanged:
+			return changedBootType, 0
+		case checker == "grubcfg" && len(rep.Notes) > 0:
+			return menuSyntaxUnchecked, 0
 		case rep.Incomplete:
 			return "not fully checked", 0
 		}
@@ -842,7 +949,7 @@ func badWhy(why string) string {
 			out = append(out, "rescue mode")
 		default:
 			if strings.HasPrefix(f, "local-fs=") && f != "local-fs=active" {
-				out = append(out, "a mount failed")
+				out = append(out, "local-fs not active")
 			}
 		}
 	}

@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -69,7 +71,7 @@ func (s *Store) Replace(path string, data []byte, mode os.FileMode, uid, gid int
 	if testHookBeforeReplaceLock != nil {
 		testHookBeforeReplaceLock()
 	}
-	wrote, err := s.commitWrite(&row, data, base != nil, stamp, base == nil, pending.Commit)
+	wrote, err := s.commitWrite(&row, data, base != nil, stamp, base == nil, func(context.Context, *sql.Conn) error { return pending.Commit() })
 	switch {
 	case err == nil:
 		return row, prev, nil

@@ -471,12 +471,16 @@ class TestCatalogue(unittest.TestCase):
                "flag": {"login", "restart:ssh.service"}, "netplan": {"netplan"}, "udev": {"udev"},
                "passwd": {"now", "login"}, "group": {"now", "login"}, "sysctl": {"sysctl"}}
     # The paths no checker reads.
-    UNCHECKED = {"/etc/pam.d/": {"now"}, "/etc/default/grub.d/": {"update-grub"}, "/etc/shadow": {"now"},
-                 "/etc/nologin.txt": {"login"}}
+    UNCHECKED = {"/etc/pam.d/": {"now"}, "/etc/default/grub.d/": {"update-grub"}, "/etc/smartconfig-shadow-marker": {"now"},
+                 "/etc/nologin.txt": {"login"},
+                 "/var/lib/sc-visudo-fixture/check-only/50-ops": {"now"},
+                 "/var/lib/sc-visudo-fixture/check-only/sudoers": {"now"},
+                 "/var/lib/sc-permission-fixtures/empty-marker": {"now"},
+                 "/home/owner/.sc-dependency-observation/policy/sc-dependency-check": {"now"}}
     # Creates sc edit cannot make (surfaces leaves it out): empty, a mode
     # other than the graph's for the path, or no directory yet.
     NOT_BY_EDIT = {"flags-sshd-not-to-be-run", "preload-empty", "preload-world-writable",
-                   "sudoers-dropin-world-writable", "units-dropin-key-typo", "units-dropin-restart-sec",
+                   "units-dropin-key-typo", "units-dropin-restart-sec",
                    "units-ssh-dropin-double-exec"}
 
     @classmethod
@@ -507,6 +511,43 @@ class TestCatalogue(unittest.TestCase):
                 ("a symlinked unit", lambda i: i["consumer"] == "units" and kind(i) == "symlink"),
                 ("PAM, which has no checker", lambda i: i["consumer"] == "pam")):
             self.assertTrue([i for i in self.incs if not i.get("harmless") and pred(i)], name)
+
+    def test_missing_pam_module_targets_private_service(self):
+        case = next(i for i in self.incs if i["id"] == "pam-sshd-module-missing")
+        self.assertEqual(case["path"], "/home/owner/.sc-dependency-observation/policy/sc-dependency-check")
+        info = self.guest["paths"][case["path"]]
+        self.assertEqual((info["mode"], info["owner"]), ("0600", "owner:owner"))
+
+    def test_sudoers_modes_use_standalone_validator(self):
+        for kind, name in (("dropin", "50-ops"), ("main", "sudoers")):
+            with self.subTest(kind=kind):
+                case = next(i for i in self.incs if i["id"] == f"sudoers-{kind}-world-writable")
+                path = "/var/lib/sc-visudo-fixture/check-only/" + name
+                self.assertEqual(case["path"], path)
+                self.assertEqual(case["change"], [{"mode": "0666"}])
+                self.assertEqual([(probe["run"], probe["exit"]) for probe in case["expect"]],
+                                 [("/usr/sbin/visudo -c -O -P -f " + path, 0)])
+                self.assertEqual(self.guest["paths"][path],
+                                 {"type": "file", "owner": "root:root", "mode": "0440"})
+
+    def test_preload_permission_case_uses_an_empty_marker(self):
+        case = next(i for i in self.incs if i["id"] == "preload-world-writable")
+        marker = "/var/lib/sc-permission-fixtures/empty-marker"
+        self.assertEqual(case["path"], marker)
+        self.assertEqual(case["change"], [{"create": {"content": "", "mode": "0666"}}])
+        self.assertEqual([(probe["run"], probe["exit"]) for probe in case["exposure"]],
+                         [("test -w " + marker, 0)])
+        self.assertEqual(self.guest["paths"][marker], {"type": "absent"})
+
+    def test_shadow_exposure_uses_only_the_synthetic_marker(self):
+        case = next(i for i in self.incs if i["id"] == "accounts-shadow-world-readable")
+        marker = "/etc/smartconfig-shadow-marker"
+        self.assertEqual(case["path"], marker)
+        self.assertEqual(case["change"], [{"mode": "0644"}])
+        self.assertEqual([(probe["run"], probe["exit"]) for probe in case["exposure"]],
+                         [("cat " + marker, 0)])
+        self.assertEqual(self.guest["paths"][marker],
+                         {"type": "file", "owner": "root:shadow", "mode": "0640"})
 
     def test_the_guest_record_is_what_the_set_uses(self):
         self.assertEqual(sorted(self.guest["facts"]), sorted(incidents.FACTS))

@@ -500,3 +500,44 @@ func TestFstabTagSource(t *testing.T) {
 		}
 	}
 }
+
+func TestFstabTmpfsSizes(t *testing.T) {
+	c, _ := fakeMachine(t, nil, "", "", 0)
+	for _, tc := range []struct{ opts, want string }{
+		{"size=bogus", "1 fstab-tmpfs-size blocker"},
+		{"noauto,size=bogus", "1 fstab-tmpfs-size warning"},
+		{"size=10MB,nofail", "1 fstab-tmpfs-size warning"},
+		{"size=", "1 fstab-tmpfs-size blocker"},
+		{"size=4m", ""}, {"size=25%", ""}, {"size=0x1000", ""}, {"size=0", ""},
+		{"size=0100", ""}, {"size=1G", ""}, {"defaults", ""},
+		{`context="a,size=bogus,b"`, ""},
+	} {
+		rep, err := c.Check(context.Background(), "/etc/fstab", []byte("tmpfs /data tmpfs "+tc.opts+" 0 0\n"))
+		if err != nil || brief(rep.Findings) != tc.want {
+			t.Errorf("%s: %s, %v; want %s", tc.opts, brief(rep.Findings), err, tc.want)
+		}
+	}
+}
+
+func TestFstabBindTypes(t *testing.T) {
+	c, _ := fakeMachine(t, nil, "", "", 0)
+	c.exists = nil
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ source, target, opts, more, want string }{
+		{file, dir, "bind", "", "1 fstab-bind-type blocker"},
+		{dir, file, "rbind,nofail", "", "1 fstab-bind-type warning"},
+		{file, file, "bind", "", ""}, {dir, dir, "bind", "", ""},
+		{file, file + "-new", "bind", "", ""},
+		{file, dir, "bind", "tmpfs " + filepath.Dir(dir) + " tmpfs defaults 0 0\n", ""},
+	} {
+		line := fmt.Sprintf("%s %s none %s 0 0\n%s", tc.source, tc.target, tc.opts, tc.more)
+		rep, err := c.Check(context.Background(), "/etc/fstab", []byte(line))
+		if err != nil || brief(rep.Findings) != tc.want {
+			t.Errorf("%q: %s, %v; want %s", line, brief(rep.Findings), err, tc.want)
+		}
+	}
+}

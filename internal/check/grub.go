@@ -5,6 +5,7 @@ package check
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -13,11 +14,16 @@ import (
 
 func init() {
 	rules = append(rules,
+		Rule{"grub-cmdline-root", Blocker, `The Linux command line names a root filesystem UUID missing from the
+local disks. The kernel cannot mount that root. Verify it with lsblk -f,
+correct root=, and rebuild the menu after editing GRUB defaults.`},
 		Rule{"grub-default-syntax", Blocker, `update-grub reads /etc/default/grub, then grub.d/*.cfg there, as shell,
 and this line is not valid shell: update-grub stops with an error, or
 writes a grub.cfg with the wrong settings, which shows at the next boot.
 A value with spaces needs double quotes, and = has no spaces around it:
 update-grub would run the rest as a command. A line is NAME="value".`},
+		Rule{"grub-menu-target", Error, `The normal Ubuntu entry references a missing or empty kernel or initrd
+on its boot filesystem. Check its installed kernels and initramfs files.`},
 		Rule{"grubcfg-syntax", Blocker, `GRUB cannot read its menu past this line: at the next boot it prints an
 error and drops to the grub> prompt instead of booting.
 grub.cfg is generated: fix /etc/default/grub or /etc/grub.d and run
@@ -61,6 +67,9 @@ func checkShSyntax(ctx context.Context, c *Checks, in input) ([]Finding, []strin
 	}
 	if res.Exit != 0 && len(out) == 0 {
 		return nil, append(notes, fmt.Sprintf("sh could not check the file (exit %d, no message)", res.Exit)), nil
+	}
+	if res.Exit == 0 && len(out) == 0 {
+		out = checkGrubRoot(in)
 	}
 	return out, notes, nil
 }
@@ -226,9 +235,36 @@ var grubSyntaxLine = regexp.MustCompile(`^Syntax error at line (\d+)$`)
 // for one mistake and then the line it gave up at: one finding. An unknown
 // command is not an error: GRUB looks commands up when it runs them.
 func checkGrubCfg(ctx context.Context, c *Checks, in input) ([]Finding, []string, error) {
+	var targets []Finding
+	var targetNote string
+	if in.path == "/boot/grub/grub.cfg" {
+		commands := false
+		for _, line := range strings.Split(string(in.data), "\n") {
+			if t := strings.TrimSpace(line); t != "" && !strings.HasPrefix(t, "#") {
+				commands = true
+				break
+			}
+		}
+		if !commands {
+			targets = append(targets, Finding{Rule: "grubcfg-syntax", Severity: Blocker, Text: "the file has no commands, so GRUB has no menu to boot from"})
+		}
+		root := c.GrubRoot
+		if root == nil {
+			if host, err := os.OpenRoot("/"); err == nil {
+				defer host.Close()
+				root = host
+			}
+		}
+		if root != nil && commands {
+			targets, targetNote = GrubTargets(root, in.data)
+		}
+	}
 	res, notes, ok, err := c.validate(ctx, in, "grub-script-check", in.file)
+	if c.GrubRoot != nil && targetNote != "" {
+		notes = append(notes, targetNote)
+	}
 	if err != nil || !ok {
-		return nil, notes, err
+		return targets, notes, err
 	}
 	var raw, other []string
 	line, empty := 0, false
@@ -263,5 +299,8 @@ func checkGrubCfg(ctx context.Context, c *Checks, in input) ([]Finding, []string
 		}
 		return nil, append(notes, note), nil
 	}
-	return nil, notes, nil
+	if c.GrubRoot == nil {
+		targets = append(targets, checkGrubRoot(in)...)
+	}
+	return targets, notes, nil
 }

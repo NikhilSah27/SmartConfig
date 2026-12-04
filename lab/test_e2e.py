@@ -274,7 +274,7 @@ systemd.unit=rescue.target SYSTEMD_SULOGIN_FORCE=1
 \tinitrd\t/initrd.img-6.8.0-142-generic
 }
 # SmartConfig: the last boot did not come up healthy, so show the menu.
-if [ "${smartconfig_pending}" = "1" ] ; then
+if [ "${smartconfig_pending}" = "1" -o "${recordfail}" = "1" ] ; then
 \tset timeout_style=menu
 \tif [ "${timeout}" = "0" ] ; then
 \t\tset timeout=30
@@ -535,6 +535,11 @@ class FakeCon:
         self.t += self.typed.get(data, "")
         return True
 
+    def send_secret(self, secret):
+        self.sent.append("[credential]")
+        self.t += self.typed.get(secret + "\r", "")
+        return True
+
     def line(self, text, delay=0.015):
         return self.send(text + "\r", delay)
 
@@ -618,6 +623,7 @@ class FakeRun(e2e.E2E):
         self.tmp = tempfile.mkdtemp(prefix="sclab-test-")
         self.args = argparse.Namespace(mode=mode, boot2="natural", no_boot5=False, keep=False, grub_password=False, deb=False)
         self.deb = False
+        self.rescue_password = "guest-fixture"
         self.mode = mode
         self.uefi = mode == "uefi"
         self.conf = labvm.load_conf()
@@ -647,7 +653,7 @@ class FakeRun(e2e.E2E):
         self.logged = []
         self._logf = io.StringIO()
         self.stage = self.boot2_mark = None
-        self.staged = self.shell = self.at_prompt = self.torn_down = False
+        self.staged = self.shell = self.torn_down = False
         self.settle_until = 0.0
 
     def log(self, msg):
@@ -745,7 +751,7 @@ class TestBiosVgaEvidence(unittest.TestCase):
 
 RESCUE_TAIL = ("You are in rescue mode. After logging in, type \"journalctl -xb\" to view\n"
                "system logs, \"systemctl reboot\" to reboot, or \"exit\"\nto continue bootup.\n"
-               "Press Enter for maintenance\n(or press Control-D to continue): ")
+               "Give root password for maintenance\n(or press Control-D to continue): ")
 
 
 def rescue_report(letter="a"):
@@ -1409,24 +1415,14 @@ class TestStall(unittest.TestCase):
         self.assertEqual(dump.count("RIP=000000007e1a2b3c"), 2)
 
     def test_observers_after_a_reset(self):
-        # recordfail=1 after a reset later than GRUB: 00_header sets no
-        # style, and without the flag 42_smartconfig must not either.
         late = console.observer_lines("sclab: pre platform=efi pending=[] recordfail=[1] timeout=[0] style=[]\n"
-                                      "sclab: post timeout=[0] style=[]\n")
+                                      "sclab: post timeout=[30] style=[menu]\n")
         clean = console.observer_lines(PRE_CLEAN + "sclab: post timeout=[0] style=[hidden]\n")
         f = e2e.observer_problems
-        self.assertEqual(f(late, "efi", "", "0", "hidden", "1"), [])
+        self.assertEqual(f(late, "efi", "", "30", "menu", "1"), [])
         self.assertEqual(f(clean, "efi", "", "0", "hidden", ""), [])
-        # After a clean boot a recordfail left set is a lost grubenv write
-        # (the chunk C fault), not a style to make room for.
-        self.assertEqual(f(late, "efi", "", "0", "hidden", ""),
-                         ["pre recordfail=[1], not []", "post style=[], not [hidden]"])
-        self.assertEqual(f(clean, "efi", "", "0", "hidden", "1"),
-                         ["pre recordfail=[], not [1]", "post style=[hidden], not []"])
-        obs = console.observer_lines("sclab: pre platform=efi pending=[] recordfail=[1] timeout=[0] style=[]\n"
-                                     "sclab: post timeout=[30] style=[menu]\n")
-        self.assertEqual(f(obs, "efi", "", "0", "hidden", "1"),
-                         ["post timeout=[30], not [0]", "post style=[menu], not []"])
+        self.assertIn("pre recordfail=[1], not []", f(late, "efi", "", "0", "hidden", ""))
+        self.assertIn("pre recordfail=[], not [1]", f(clean, "efi", "", "30", "menu", "1"))
         # With the flag set recordfail is not held to anything.
         obs = console.observer_lines("sclab: pre platform=efi pending=[1] recordfail=[1] timeout=[0] style=[]\n"
                                      "sclab: post timeout=[30] style=[menu]\n")
@@ -1437,7 +1433,7 @@ class TestStall(unittest.TestCase):
         # after one that was reset in its kernel holds it to 1.
         stale = ("sclab: pre platform=efi pending=[] recordfail=[1] timeout=[0] style=[]\n"
                  "sclab: post timeout=[0] style=[]\n")
-        for late, text, status in ((False, stale, "FAIL"), (True, stale, "PASS"),
+        for late, text, status in ((False, stale, "FAIL"), (True, stale, "FAIL"),
                                    (False, PRE_CLEAN + "sclab: post timeout=[0] style=[hidden]\n", "PASS"),
                                    (True, PRE_CLEAN + "sclab: post timeout=[0] style=[hidden]\n", "FAIL")):
             r = fake_run(self)
@@ -1446,6 +1442,19 @@ class TestStall(unittest.TestCase):
             g = grubenv_g(console.observer_lines(text))
             stops(r.check_decision, "1.1", a, g, False)
             self.assertEqual(r.status("1.1"), status, (late, text))
+
+    def test_late_retry_has_reachable_rescue_menu(self):
+        raw = serialmux.clean(fixture("s2-uefi-menu-ctrln.raw")).decode("utf-8", "surrogateescape")
+        first = raw[:raw.index("29s.")].replace("pending=[1] recordfail=[]", "pending=[] recordfail=[1]")
+        obs = console.observer_lines(first)
+        self.assertEqual(obs[0]["recordfail"], "1")
+        g = grubenv_g(obs, menu=console.parse_menu(first), seen=True)
+        g["menu_lines"] = first.splitlines()
+        r = fake_run(self)
+        a = attempt("1")
+        a.late = True
+        stops(r.check_decision, "1.1", a, g, False)
+        self.assertEqual(r.status("1.1"), "PASS")
 
     def test_boot_marks_a_late_attempt(self):
         # A retry whose attempt had the kernel's first line makes the next
@@ -1943,7 +1952,7 @@ class TestGrubPassword(unittest.TestCase):
             self.assertEqual(dict(r.rows), {}, label)
 
     def rescue_boot(self, cmdline, after_kernel, gap=False):
-        con = FakeCon(UEFI_SILENT + PRE_FLAG + POST_FLAG + UEFI_MENU, typed={"\r": "\nroot@sclab:~# "})
+        con = FakeCon(UEFI_SILENT + PRE_FLAG + POST_FLAG + UEFI_MENU, typed={"guest-fixture\r": "\nroot@sclab:~# "})
         r = fake_run(self, con=con)
         r.mux.gaps = []
         expect = con.expect
@@ -1969,7 +1978,7 @@ class TestGrubPassword(unittest.TestCase):
 
     def test_64_the_rescue_boot(self):
         good = "ro fstab=no systemd.unit=rescue.target SYSTEMD_SULOGIN_FORCE=1"
-        up = "[    2.1] Run /init as init process\nPress Enter for maintenance\n"
+        up = "[    2.1] Run /init as init process\n" + RESCUE_TAIL
         r, end = self.rescue_boot(good, up)
         self.assertIsNone(end)
         self.assertEqual(r.rows["6.4"].status, "PASS")
@@ -2838,7 +2847,7 @@ class TestBoot0Faults(FaultCase):
             self.assertIn(old, GRUB_CFG)
             return GRUB_CFG.replace(old, new)
 
-        flag_first = 'if [ "${smartconfig_pending}" = "1" ] ; then\n\tset timeout_style=menu\nfi\n' + GRUB_CFG
+        flag_first = 'if [ "${smartconfig_pending}" = "1" -o "${recordfail}" = "1" ] ; then\n\tset timeout_style=menu\nfi\n' + GRUB_CFG
         for name, kw, said in (
                 ("update-grub did not add the entry", dict(install=INSTALL.replace("Adding SmartConfig", "Skipping")),
                  "update-grub said"),
@@ -3181,7 +3190,7 @@ class TestBoot1Faults(FaultCase):
                 ("1.7", "H", "scd not running",
                  {"sc-status": (0, status[:2] + ["scd:           not running"] + status[3:])}),
                 ("1.7", "H", "failed since", {"sc-status": (0, status[:2] + [
-                    "Failed since:  1 boot, last 10-04 12:05: a mount failed"] + status[2:])}),
+                    "Failed since:  1 boot, last 10-04 12:05: local-fs not active"] + status[2:])}),
                 ("1.9", "H", "no baseline in this boot", {"journal-scd": (0, ["watching /etc (227 directories)"])}),
                 ("1.9", "H", "no fstab row", {"sc-log-fstab": (0, ["ID      WHEN              ORIGIN  FILE"])}),
                 ("1.9", "H", "sc cat GOOD is not /etc/fstab", dict(ssh={"sc cat --show-secrets %s" % GOOD: (0, "5" * 64 + "  -\n")})),
@@ -3332,6 +3341,20 @@ class TestBoot2Faults(FaultCase):
         self.assertEqual((r.status("2.6"), r.v["outcome"], r.v["B2"]), ("SKIP", "a", None))
         self.assertEqual(r.v["B2_short"], console.short_boot(B2))  # from the report: 3.8.boots holds the file to it
 
+    def test_early_bad_verdict_in_emergency_report_matches_guest_ledger(self):
+        line = "Failed since:  1 boot, last 01-01 00:04: local-fs not active, emergency mode"
+        text = BOOT_BROKEN.replace("scd:           not running", line + "\nscd:           not running")
+        self.assertNotEqual(text, BOOT_BROKEN)
+        for report, boots, expected in (
+                (text, BOOTS_2, "PASS"),
+                (text.replace("00:04", "00:03"), BOOTS_2, "FAIL"),
+                (text.replace("1 boot, last", "2 boots, last"), BOOTS_2, "FAIL"),
+                (text.replace(", emergency mode\nscd", "\nscd"), BOOTS_2, "FAIL"),
+                (text, BOOTS_2.replace(B2 + " bad", B3 + " bad"), "FAIL")):
+            r, _ = self.boot2(text=report, **{"cat /var/lib/smartconfig/boots": (0, boots),
+                                               "date -d @290": (0, "01-01 00:04\n")})
+            self.assertEqual(r.status("2.5"), expected, r.rows["2.5"].notes)
+
     def test_one_fault(self):
         no_seen = BOOTS_2.replace("%s seen 200\n" % B2, "")
         for cid, name, kw in (
@@ -3423,7 +3446,7 @@ class TestBoot3Faults(FaultCase):
     def boot3(self, menu=UEFI_MENU, after=AFTER_ENTER, enter="\nroot@sclab:~# ", facts=None, events=None, cmds=None,
               **v):
         cmds = dict({"sh ": (0, facts or rescue_facts(BOOTS_3))}, **dict(UNDO_ANSWERS, **(cmds or {})))
-        con = FakeCon(UEFI_SILENT + PRE_FLAG + POST_FLAG + menu, cmds=cmds, typed={"\r": enter})
+        con = FakeCon(UEFI_SILENT + PRE_FLAG + POST_FLAG + menu, cmds=cmds, typed={"guest-fixture\r": enter})
         values = dict(EXP_RESCUE=EXP_RESCUE, GOOD=GOOD, BAD=BAD, B1=B1, B2=B2, N=4, outcome="b", FSTAB_SHA=FSTAB_SHA)
         r = fake_run(self, con=con, **dict(values, **v))
         FakeClock(self, r)
@@ -3447,7 +3470,7 @@ class TestBoot3Faults(FaultCase):
                            "3.8.units", "3.8.boots", "3.8.sc", "3.8.hashes", "3.8.vcs1", "3.9")
         self.assertEqual(r.status("3.8.vga"), "SKIP")
         self.assertEqual((r.v["K"], r.v["reason"], r.v["B3"], r.v["PRE"]), (1, "b", B3, PRE))
-        self.assertEqual(r.con.sent, ["\r", "systemctl reboot\r"])  # Enter at the prompt; the reboot is not awaited
+        self.assertEqual(r.con.sent, ["[credential]", "systemctl reboot\r"])  # authenticated; the reboot is not awaited
         self.assertFalse(r.shell)
 
     def test_one_fault(self):
@@ -3469,7 +3492,7 @@ class TestBoot3Faults(FaultCase):
                 ("3.5", "local-fs.target failed", dict(after=AFTER_ENTER.replace(INIT, INIT + DEPEND))),
                 ("3.6", "no report above the prompt", dict(after=AFTER_ENTER.replace(rescue_report("b"), ""))),
                 ("3.6", "the report scrolled off: 25 rows",
-                 dict(after=AFTER_ENTER.replace("Press Enter for maintenance", noise + "Press Enter for maintenance"))),
+                 dict(after=AFTER_ENTER.replace(e2e.PROMPT_RX, noise + e2e.PROMPT_RX))),
                 ("3.6", "a line of the report is gone",
                  dict(after=AFTER_ENTER.replace("  systemctl daemon-reload\n", ""))),
                 ("3.7", "a password is asked for", dict(enter="\nGive root password for maintenance\nPassword: ")),
@@ -3483,6 +3506,15 @@ class TestBoot3Faults(FaultCase):
             r, end = self.boot3(**kw)
             self.assert_fails(r, end, cid, "H", name)
 
+    def test_rescue_requires_a_current_password_challenge(self):
+        for after in (AFTER_ENTER.replace(e2e.PROMPT_RX, "Press Enter for maintenance"),
+                      AFTER_ENTER.split("(or press Control-D")[0],
+                      AFTER_ENTER + "\nroot@sclab:~# "):
+            r, end = self.boot3(after=after)
+            self.assertIsInstance(end, e2e.Stop)
+            self.assertFalse(r.shell)
+            self.assertEqual(r.con.sent, [])
+
     def test_kernel_without_fstab_no_is_a_missed_pick(self):
         # Enter landed on another entry: the lab's keys, not sc's entry. The boot again.
         r, end = self.boot3(after=AFTER_ENTER.replace(EXP_RESCUE, EXP_DEFAULT))
@@ -3492,11 +3524,11 @@ class TestBoot3Faults(FaultCase):
 
     def test_36_wants_the_prompt_under_the_report(self):
         # The screen from the report to the prompt is what must fit: with no prompt read, 3.6 cannot say so.
-        text = INIT + rescue_report("b") + RESCUE_TAIL.split("Press Enter")[0]
+        text = INIT + rescue_report("b") + RESCUE_TAIL.split(e2e.PROMPT_RX)[0]
         r = fake_run(self, con=FakeCon(text), GOOD=GOOD, BAD=BAD, B1=B1, N=4, outcome="b")
         end = outcome_of(r.check_rescue_report, attempt("3", True), len(text))
         self.assert_fails(r, end, "3.6", "H", "no prompt after the report")
-        self.assertIn("no 'Press Enter for maintenance' after the report", r.rows["3.6"].notes)
+        self.assertIn("no maintenance prompt after the report", r.rows["3.6"].notes)
 
     def rescue(self, boots=BOOTS_3, v=None, **over):
         values = dict(GOOD=GOOD, BAD=BAD, B1=B1, B2=B2, FSTAB_SHA=FSTAB_SHA, K=1, reason="b", B3_short="3c4d5e6f")
@@ -3686,7 +3718,7 @@ class TestBoot4Faults(FaultCase):
                 ("4.4", "H", "the bad line is still there", dict(fstab=(0, fstab + [e2e.BAD_LINE]))),
                 ("4.4", "H", "the menu flag is still set", dict(grubenv=(0, ["smartconfig_pending=1"]))),
                 ("4.5", "H", "sc status still says failed", {"sc-status": (2, status_lines(B4)[:2] + [
-                    "Failed since:  1 boot, last 10-04 12:05: a mount failed"] + status_lines(B4)[2:])}),
+                    "Failed since:  1 boot, last 10-04 12:05: local-fs not active"] + status_lines(B4)[2:])}),
                 ("4.5", "H", "sc status is of another boot", {"sc-status": (0, status_lines(B1))}),
                 ("4.6", "F", "the newest row is no restore", {"sc-log-fstab": (0, LOG_4[:1] + LOG_4[3:])}),
                 ("4.6", "F", "restored from another snapshot", {"sc-log-fstab": (0, [LOG_4[0], LOG_4[1].replace(
@@ -4410,12 +4442,32 @@ class TestFailureDump(unittest.TestCase):
         self.assertEqual((self.timeouts, os.listdir(r.evdir)), ([], []))
 
     def test_at_the_rescue_prompt(self):
-        # Stopped at boot 3's prompt: Enter, as 3.7 would have, then facts.sh on the console.
-        con = FakeCon(typed={"\r": "\nroot@sclab:~# "}, cmds={"sh ": (0, "== facts rc=0\nmode=dump\n")})
-        r = self.dump_run(con=con)
-        r.at_prompt = True
+        # A failure before authentication can only read facts over authenticated SSH.
+        r = self.dump_run(con=FakeCon(RESCUE_TAIL))
         self.assertIn("mode=dump", r.failure_dump())
-        self.assertEqual((con.sent, r.shell, self.timeouts), (["\r"], True, []))
+        self.assertEqual((r.con.sent, r.shell, self.timeouts), ([], False, [20, 300]))
+
+
+
+class TestProvisionRescuePassword(unittest.TestCase):
+    def test_password_is_sent_only_on_stdin_to_the_guest(self):
+        r = fake_run(self)
+        r.machine = argparse.Namespace(ssh_port=44101)
+        with mock.patch.object(labvm, "ssh") as ssh:
+            ssh.return_value = labvm.Result([], 0, "root P 2026-12-03", "", False, 0.1)
+            r.provision_rescue_password()
+            first = r.rescue_password
+            r.provision_rescue_password()
+            self.assertNotEqual(first, r.rescue_password)
+            self.assertNotIn(r.rescue_password, str(ssh.call_args.args) + str(r.logged))
+            self.assertEqual(ssh.call_args.kwargs["input"], "root:" + r.rescue_password + "\n")
+
+    def test_rejects_a_locked_account(self):
+        r = fake_run(self)
+        r.machine = argparse.Namespace(ssh_port=44101)
+        with mock.patch.object(labvm, "ssh", return_value=labvm.Result([], 0, "root L", "", False, 0.1)):
+            with self.assertRaises(e2e.LabError):
+                r.provision_rescue_password()
 
 
 class TestPreflight(unittest.TestCase):

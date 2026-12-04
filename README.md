@@ -48,9 +48,13 @@ after a failed boot.
 `.deb`, `smartconfig`, that installs, upgrades, removes and purges
 cleanly on Ubuntu 24.04 and takes over a hand install (see "Install").
 
-**Milestone 6 is under way.** The incident catalogue and scorer are in
-the repository, and `sc check --tsv` provides machine-readable findings.
-The live evaluation is still ahead. See [the M6 plan](docs/M6_PLAN.md).
+**Milestone 6 is under way.** On the installed Ubuntu 24.04 guest, the editor
+refused 32 of 55 eligible edits with a measured adverse effect. All 15 harmless
+catalogue controls and 331 neutral mutants added zero findings. One of 82
+attempted restores required the harness to repair the fixture. The baseline
+includes each miss, the affected surface and its measured outcome.
+[Baseline report](eval/REPORT.md) · [Evaluation guide](eval/README.md).
+
 Milestone 7 is a proposed opt-in local model (`sc why`). [MILESTONES.md](MILESTONES.md) lists both and the open
 work that no milestone owns yet.
 
@@ -341,8 +345,8 @@ console, M4 gives you:
   `journalctl -xb` works while you are in it, and after the reboot
   `journalctl --list-boots` does not list it.
 
-This is the rescue boot in the QEMU lab (`make lab-e2e`), after a bad
-fstab line and one failed boot:
+This transcript came from the October M4 rescue lab after a bad fstab line
+and one failed boot.
 
 ```
 This boot:     08156d46 (rescue), root read-only
@@ -366,7 +370,9 @@ Press Enter for maintenance
 (or press Control-D to continue):
 ```
 
-Press Enter and type the commands. The next boot is normal and its
+The current lab provisions a root password for each disposable overlay.
+At the maintenance password prompt it authenticates before running the
+commands shown in the report. The next boot is normal and its
 verdict is ok. The menu shows once more, because the rescue boot cannot
 clear its flag; the first entry, Ubuntu, is the one to pick. End with
 `systemctl reboot`, not "exit" or Control-D: those go on to the desktop
@@ -526,3 +532,65 @@ with a working in-browser copy of `sc`, a narrated film of a real
 the finished product, and the same failure without SmartConfig. They are live
 at https://nikhilsah27.github.io/SmartConfig/, or download the HTML files and
 open them in a browser.
+
+### Review a recovery
+
+Run `sudo sc report` to list completed restores from newest to oldest. Enter
+a number to see the file, restore time, permissions and before/after diff.
+Each restore has its own ID, including repeated restores of the same file.
+Use `sudo sc report --path /etc/fstab` to narrow the list to one file.
+When piping the list, use `sudo sc report <restore-id>` to inspect an entry.
+
+For the offline browser view, run the following in a directory you own.
+Open the resulting file and choose a restore to expand its details.
+
+```sh
+(umask 077; sudo sc report --html > recovery.html)
+```
+
+Older releases recorded restores without linking the exact before state.
+The report labels the earlier snapshot when it uses one for comparison.
+
+### Diagnose an Ubuntu GRUB menu
+
+Run `sudo sc grub-report` before rebooting. From a live system, mount the
+installed root and its separate filesystems (especially `/boot` and `/var`)
+and run the live system's copy of `sudo sc grub-report --root /mnt`. The
+report reads the installed files. Syntax checking uses the live system's
+`grub-script-check` when available.
+
+A healthy boot verdict saves the generated menu version and a record in
+`/var/lib/smartconfig/healthy-grub.json`. The report compares the current
+menu with that observation. A changed defaults file can still correspond
+to an unchanged generated menu. For the standard Ubuntu default entry,
+SmartConfig checks literal kernel and initrd references against the mounted
+filesystem with the UUID used by GRUB. Dynamic selections and unidentified
+volumes are reported as unverified. A boot failure alone cannot establish
+that GRUB caused it.
+
+Exit 2 indicates a detected menu problem, exit 1 an incomplete check, and
+exit 0 that the supported checks passed. The report offers a saved menu ID
+when its bytes still match the healthy snapshot and its syntax and targets
+check out. From a live system, the displayed restore command uses the installed
+system's own store. For that separate write, mount its filesystems writable
+and provide `/proc` in the chroot. A restore cannot replace a missing kernel.
+
+
+### Inspect other possible causes
+
+Run `sudo sc status --suspects` for a short list during troubleshooting.
+It shows up to four distinct paths from the changes considered by `sc status`.
+Blockers and errors come first, with newer changes first at the same severity.
+Warnings, conditional boot findings and other recent changes are labelled
+separately. A recent edit alone does not establish the cause of a failed boot.
+
+Each item includes its path, time and a read-only inspection command. For
+example, `sc diff BEFORE AFTER` compares the saved versions, while a deleted
+file can be investigated with `sc log -- PATH` and `sc cat BEFORE`. The
+report identifies the healthy snapshot when that comparison is available.
+After confirming the cause, you can use `sc restore ID` with that healthy ID.
+
+During a failed boot the full status report includes the shortlist, and the
+compact rescue console points to it when several changes are available.
+From a live system, an inconclusive or failing `sc grub-report --root /mnt`
+can also show how to list the mounted installation's five latest records.

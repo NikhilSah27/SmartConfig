@@ -1,0 +1,20 @@
+{{define "header"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Recovery history · SmartConfig</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6f4;--card:#fff;--ink:#172c28;--muted:#485e58;--edge:#b9c9c1;--accent:#136650}
+@media(prefers-color-scheme:dark){:root{--bg:#121a18;--card:#1c2925;--ink:#e4efe9;--muted:#b0c3b9;--edge:#41594e;--accent:#8bdbc0}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.5 "Inter",system-ui,sans-serif}main{max-width:64rem;margin:auto;padding:clamp(1rem,5vw,4rem)}
+header{margin-bottom:2rem}h1{font-size:clamp(2rem,5vw,3rem);line-height:1.1;margin:.4rem 0}p{color:var(--muted)}details{border:1px solid var(--edge);background:var(--card);border-radius:.5rem;margin:.6rem 0;overflow-wrap:anywhere}
+summary{cursor:pointer;padding:1rem;font-weight:650}summary::marker{color:var(--accent)}summary:focus-visible{outline:3px solid var(--accent);outline-offset:-4px}
+small{display:block;margin:.2rem 0 0 1rem;color:var(--muted);font-weight:400}article{border-top:1px solid var(--edge);padding:0 1rem 1rem}h2{font-size:1rem;margin:1.2rem 0 .3rem}pre{margin:.35rem 0;white-space:pre-wrap;overflow-wrap:anywhere;font: .9rem/1.55 "IBM Plex Mono",monospace}
+.states{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:1rem}.states section{min-width:0}.states p{margin:.3rem 0}.states pre,article>pre{background:var(--bg);padding:.75rem;border-radius:.25rem}
+</style></head><body><main><header><span>SmartConfig</span><h1>Recovery history</h1>
+<p>{{if .}}Newest first. Choose a restore to see what changed.{{else}}No recorded restores.{{end}}</p></header>
+{{end}}
+{{define "restore"}}<details><summary>{{.Path}}<small>{{.Time}} · Restore {{.ID}}</small></summary>
+<article><p>{{.Source}}</p><h2>Changes</h2><pre>{{.Diff}}</pre>
+<div class="states"><section><h2>{{.BeforeLabel}}</h2><p>{{.Before.Summary}}</p>{{if .Before.Text}}<pre>{{.Before.Text}}</pre>{{end}}</section>
+<section><h2>After restore</h2><p>{{.After.Summary}}</p>{{if .After.Text}}<pre>{{.After.Text}}</pre>{{end}}</section></div></article></details>
+{{end}}

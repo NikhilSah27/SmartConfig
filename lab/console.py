@@ -232,6 +232,12 @@ class Console:
             if fd is not None:
                 os.close(fd)
 
+    def send_secret(self, secret):
+        """Send a credential through the live mux without retaining its input bytes."""
+        if self.mux is None:
+            return False
+        return self.mux.write(secret + "\r", private=True)
+
     def line(self, text, delay=0.015):
         """Types text and Enter."""
         return self.send(text + "\r", delay)
@@ -306,7 +312,7 @@ def parse_menu(lines):
     """The GRUB menu after the last "GNU GRUB  version" in lines (a list,
     or text): serial text, where every redraw adds lines (the newest "*"
     line is the highlight), or vgatext() rows. The entries are those drawn
-    before the countdown line, so a duplicate title shows. None if no
+    in the initial menu, so a duplicate title shows. None if no
     menu header is there."""
     if isinstance(lines, str):
         lines = lines.split("\n")
@@ -322,7 +328,15 @@ def parse_menu(lines):
     countdown = None
     grub = gone = False
     initial = True
-    for line in lines[hdr[0] + 1:]:
+    entry_width = 0
+    for i in range(hdr[0] + 1, len(lines)):
+        line = lines[i]
+        # A serial menu without a countdown clears two full-width footer
+        # rows after painting its narrower option slots. Later rows repaint
+        # the highlight and must not add another copy of each title.
+        if (initial and entries and len(line) > entry_width and line.isspace()
+                and line == lines[i - 1]):
+            initial = False
         if GONE.match(line):
             gone = True
             break
@@ -341,6 +355,7 @@ def parse_menu(lines):
         star, title = m.groups()
         if initial:
             entries.append(title)
+            entry_width = max(entry_width, len(line))
         if star == "*":
             sel = title
     selected = entries.index(sel) if sel in entries else None
@@ -521,6 +536,7 @@ BootEnd = collections.namedtuple("BootEnd", "kind pos line retry devices after")
 BOOT_EVENTS = (
     ("panic", re.compile(r"Kernel panic - not syncing|IO-APIC \+ timer doesn't work")),
     ("maintenance", re.compile(r"Press Enter for maintenance|Give root password for maintenance")),
+    ("initramfs", re.compile(r"^\(initramfs\)(?:[ \t]|$)", re.M)),
     ("grub", re.compile(r"(?:^|\s)grub> ", re.M)),
     ("shutdown", re.compile(r"reboot: (?:Restarting system|Power down|System halted)")),
 )
@@ -532,7 +548,7 @@ LAB_DEVICES = re.compile(r"by-label/(?:BOOT|UEFI)\b|ttyS0")
 
 def classify_boot(text, host="sclab", bad="8f2a-5d6e7f8a9b0c"):
     """How the boot whose serial text (from its mark) is text ended: the
-    earliest of a login prompt for host, a maintenance prompt (named by
+    earliest of a login prompt for host, an initramfs prompt, a maintenance prompt (named by
     the mode line before it), a panic, a grub> prompt or a shutdown.
     None if none of them is there yet. An emergency prompt after device
     timeouts that name only the lab's devices (LABEL=BOOT, LABEL=UEFI,
@@ -559,7 +575,7 @@ def classify_boot(text, host="sclab", bad="8f2a-5d6e7f8a9b0c"):
     elif kind == "grub":
         retry = "grub-prompt"
     elif kind in ("emergency", "maintenance"):
-        if devices and not any(bad in d for d in devices) and any(LAB_DEVICES.search(d) for d in devices):
+        if devices and not any(bad in d for d in devices) and all(LAB_DEVICES.search(d) for d in devices):
             retry = "slow-udev"
     s = text.rfind("\n", 0, pos) + 1
     e = text.find("\n", pos)
@@ -592,8 +608,8 @@ def observer_lines(text):
 
 # lines: the report's lines; stripped: the systemd and kernel status lines
 # taken out of it (a W); start, end: str offsets of the block in the text;
-# screen: the lines from the report's first through systemd's "Press Enter
-# for maintenance" (status lines out; None if that is not there yet), which
+# screen: the lines from the first report line through the maintenance
+# prompt (status lines out; None if the prompt is missing), which
 # must fit an 80x25 screen (screen_rows(screen) <= 25).
 Block = collections.namedtuple("Block", "lines stripped start end screen")
 
@@ -618,9 +634,9 @@ def report_block(text, end=r"You are in (?:rescue|emergency) mode", start=r"This
     for line in text[s.start():e.start()].split("\n"):
         (stripped if STATUS_LINE.match(line) else kept).append(line)
     screen = None
-    p = text.find("Press Enter for maintenance", e.start())
-    if p >= 0:
-        nl = text.find("\n", p)
+    p = re.search(r"Press Enter for maintenance|Give root password for maintenance", text[e.start():])
+    if p is not None:
+        nl = text.find("\n", e.start() + p.start())
         screen = [line for line in text[s.start():len(text) if nl < 0 else nl].split("\n")
                   if not STATUS_LINE.match(line)]
     return Block(kept, stripped, s.start(), e.start(), screen)

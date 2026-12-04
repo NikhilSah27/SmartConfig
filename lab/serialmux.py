@@ -9,9 +9,10 @@ the run directory:
   serial.txt   the same through Cleaner: ANSI escapes and CRs out, cursor
                moves as newlines (what console.py's expect reads)
   serial.ts    serial.txt with "[+SSSS.SS] " (seconds since t0) per line
-  input.log    every byte and key sent to the guest, one line per write:
+  input.log    every input to the guest, one line per write:
                "+SECS KIND DATA", KIND serial (DATA in hex), sock (from
-               input.sock, hex), sendkey (a QEMU key name), error
+               input.sock, hex), sendkey (a QEMU key name), error, or
+               credential (DATA is always [redacted])
   marks.log    "+SECS LABEL raw=N txt=N input=N": the logs' sizes at a
                mark (QMP RESET or SHUTDOWN), where a boot's text starts
   mux.log      the mux's own events (connects, resets, client errors, and
@@ -455,14 +456,14 @@ class Mux:
         with self._cv:
             self._inputs.append(e)
 
-    def write(self, data, pace=0.0, kind="serial"):
+    def write(self, data, pace=0.0, kind="serial", private=False):
         """Sends data to the guest: in one write, or with pace (seconds)
-        one byte at a time. Logs it to input.log first. Returns False
+        one byte at a time. Private writes log only a redaction. Returns False
         (and logs why) if the socket is gone."""
         if isinstance(data, str):
             data = data.encode()
         with self._wlock:
-            self._input(kind, data.hex())
+            self._input("credential" if private else kind, "[redacted]" if private else data.hex())
             if self._ser is None:
                 self._input("error", "", "%s: not connected" % kind)
                 return False

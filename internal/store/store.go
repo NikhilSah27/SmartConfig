@@ -689,6 +689,10 @@ func (s *Store) Rows(after int64, n int) ([]Row, error) {
 		q += ` LIMIT ?`
 		args = append(args, n)
 	}
+	return s.queryRows(q, args...)
+}
+
+func (s *Store) queryRows(q string, args ...any) ([]Row, error) {
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list changes: %w", err)
