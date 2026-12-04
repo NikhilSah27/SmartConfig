@@ -6,6 +6,10 @@ after every step. For the full history, decisions and recovery guide see
 
 ## Now
 
+The local GRUB diagnosis candidate passed an offline recovery drill on Ubuntu
+24.04.5 amd64 UEFI with separate /boot. See the 2026-12-04 GRUB entry in
+[the change and test log](CHANGE_AND_TEST_LOG.md).
+
 **Where things stand (2026-12-03):**
 - **M1 to M5 are done and tagged.** M5's tag `m5` is on `8f91158`.
 - **This VM runs the package,** `smartconfig` `0.5.99+git75…9f017ab`

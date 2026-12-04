@@ -3184,3 +3184,46 @@ An interrupted normal boot can also be recorded as never reaching multi-user.
 The corrected check accepts the observed failed-boot verdict, requires the
 path and restore ID in the console output before login, and verifies the
 restored bytes and healthy reboot. See the two d6677cc deletion records.
+
+## 2026-12-04 — Diagnose a damaged GRUB menu from outside the installed OS
+
+A failure before Linux starts can leave no SmartConfig boot event. The healthy
+verdict now captures the generated menu with a stable observation and records
+its snapshot ID and checksum. The new report inspects the actual generated
+menu and independently checks the normal Ubuntu entry's literal kernel and
+initrd references on its verified filesystem UUID. The watcher and `sc check`
+use the target rule too. Offline diagnosis never sources installed config or
+runs installed programs. Applying the displayed repair is a separate action.
+
+The focused regressions first reproduced an unknown report command, a missed
+empty menu without a validator, and an unavailable ID when the watcher had
+not yet saved the healthy menu. The focused checks now pass:
+
+```sh
+go test -count=1 -run 'Test(OfflineGrub|Grub|UbuntuMenu|RulesTable|BootVerdict|VerdictCaptures)' ./cmd/sc ./internal/check
+go test -count=1 -run '^TestGrubReportDefaultsAndUnmountedBoot$' ./cmd/sc
+make deb
+```
+
+Verified the Debian package built from `ece77b3` in a disposable Ubuntu
+24.04.5 amd64 UEFI VM with a separate ext4 boot partition. The healthy
+verdict saved menu ID `9ca714`. An isolated candidate with a missing kernel
+was detected before reboot. Emptying the installed menu then stopped the VM
+at the GRUB prompt. With the VM powered off, the external binary identified
+the empty menu and suggested the matching healthy snapshot on the guest's
+read-only mounted volumes. The explicit restore from the live system's
+chroot restored the menu. Its SHA-256 matched the original, the VM booted
+normally, and systemd reported zero failed units. The initial lab invocation
+stopped on SSH disconnect during guest poweroff. The rerun accepted that
+disconnect only with a successful QEMU exit and resumed the installed VM.
+
+The test scripts and outputs are in `signoff/grub-diagnosis/` in the evidence
+workspace. The tested Debian package SHA-256 is
+`6431d33ba2e4d6376365e31d6e5f72a205830d370f369a439880fe80c82d4726`. The shared-root layout was checked against disposable copies
+of its generated menu with a missing kernel and a missing initrd. Dynamic
+GRUB selection, firmware/NVRAM failure, and ARM hardware remain unverified.
+
+Final build checks passed with `make fmt vet test race lab-test`, including
+all 695 Python lab tests. An earlier race build ran across a source edit and
+failed to resolve an import. The final run used the completed production
+source.
