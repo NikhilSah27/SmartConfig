@@ -531,6 +531,24 @@ the finished product, and the same failure without SmartConfig. They are live
 at https://nikhilsah27.github.io/SmartConfig/, or download the HTML files and
 open them in a browser.
 
+### Review a recovery
+
+Run `sudo sc report` to list completed restores from newest to oldest. Enter
+a number to see the file, restore time, permissions and before/after diff.
+Each restore has its own ID, including repeated restores of the same file.
+Use `sudo sc report --path /etc/fstab` to narrow the list to one file.
+When piping the list, use `sudo sc report <restore-id>` to inspect an entry.
+
+For the offline browser view, run the following in a directory you own.
+Open the resulting file and choose a restore to expand its details.
+
+```sh
+(umask 077; sudo sc report --html > recovery.html)
+```
+
+Older releases recorded restores without linking the exact before state.
+The report labels the earlier snapshot when it uses one for comparison.
+
 ### Diagnose an Ubuntu GRUB menu
 
 Run `sudo sc grub-report` before rebooting. From a live system, mount the

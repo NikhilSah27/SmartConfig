@@ -325,6 +325,7 @@ func newRoot() *cobra.Command {
 		newInitCmd(),
 		newSnapshotCmd(),
 		newLogCmd(),
+		newReportCmd(),
 		newCatCmd(),
 		newDiffCmd(),
 		newRestoreCmd(),
