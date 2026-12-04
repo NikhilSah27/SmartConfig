@@ -181,6 +181,11 @@ func Read(home string) ([]Boot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("boots: %w", err)
 	}
+	return Parse(data), nil
+}
+
+// Parse reads the boot ledger from an already opened filesystem.
+func Parse(data []byte) []Boot {
 	var out []Boot
 	at := map[string]int{}
 	lines := strings.Split(string(data), "\n")
@@ -222,7 +227,7 @@ func Read(home string) ([]Boot, error) {
 			b.Why = fl[4]
 		}
 	}
-	return out, nil
+	return out
 }
 
 // LastHealthy returns the last boot with an "ok" verdict, this one

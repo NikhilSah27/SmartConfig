@@ -334,6 +334,7 @@ func newRoot() *cobra.Command {
 		newScopeCmd(),
 		newStatusCmd(),
 		newBootCmd(),
+		newGrubReportCmd(),
 		newVersionCmd(),
 		newPruneCmd(),
 		newAptCmd(),

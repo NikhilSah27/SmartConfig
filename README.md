@@ -530,3 +530,27 @@ with a working in-browser copy of `sc`, a narrated film of a real
 the finished product, and the same failure without SmartConfig. They are live
 at https://nikhilsah27.github.io/SmartConfig/, or download the HTML files and
 open them in a browser.
+
+### Diagnose an Ubuntu GRUB menu
+
+Run `sudo sc grub-report` before rebooting. From a live system, mount the
+installed root and its separate filesystems (especially `/boot` and `/var`)
+and run the live system's copy of `sudo sc grub-report --root /mnt`. The
+report reads the installed files. Syntax checking uses the live system's
+`grub-script-check` when available.
+
+A healthy boot verdict saves the generated menu version and a record in
+`/var/lib/smartconfig/healthy-grub.json`. The report compares the current
+menu with that observation. A changed defaults file can still correspond
+to an unchanged generated menu. For the standard Ubuntu default entry,
+SmartConfig checks literal kernel and initrd references against the mounted
+filesystem with the UUID used by GRUB. Dynamic selections and unidentified
+volumes are reported as unverified. A boot failure alone cannot establish
+that GRUB caused it.
+
+Exit 2 indicates a detected menu problem, exit 1 an incomplete check, and
+exit 0 that the supported checks passed. The report offers a saved menu ID
+when its bytes still match the healthy snapshot and its syntax and targets
+check out. From a live system, the displayed restore command uses the installed
+system's own store. For that separate write, mount its filesystems writable
+and provide `/proc` in the chroot. A restore cannot replace a missing kernel.

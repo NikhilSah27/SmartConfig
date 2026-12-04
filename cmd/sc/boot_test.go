@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -212,5 +213,54 @@ func TestBootMenuFlagRealEditenv(t *testing.T) {
 	}
 	if note := menuFlag(context.Background(), false); note != "" || list() != "" {
 		t.Fatalf("unset: %q, list %q", note, list())
+	}
+}
+
+func TestOfflineGrubEmptyAndUnknown(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"etc", "boot/grub", "var/lib/smartconfig"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, value := range map[string]string{"etc/fstab": "# root only\n", "boot/grub/grub.cfg": ""} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(value), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := sc(t, "grub-report", "--root", root)
+	if r.code != 2 || !strings.Contains(r.stdout, "no commands") || strings.Contains(r.stdout, "sc restore ") {
+		t.Fatalf("%+v", r)
+	}
+	if err := os.WriteFile(filepath.Join(root, "boot/grub/grub.cfg"), []byte("configfile ($root)/custom/menu.cfg\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	r = sc(t, "grub-report", "--root", root)
+	if r.code != 1 || !strings.Contains(r.stdout, "unverified") {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestVerdictCapturesGeneratedMenu(t *testing.T) {
+	home := bootEnv(t, "active\\ninactive\\ninactive\\n", 0)
+	mustSC(t, "init")
+	p := filepath.Join(filepath.Dir(grubenvPath), "grub.cfg")
+	if err := os.WriteFile(p, []byte("set default=0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mustSC(t, "boot", "verdict")
+	b, err := os.ReadFile(filepath.Join(home, grubBaseline))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v grubStamp
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.Boot != "b0b0-1" || !menuID.MatchString(v.Snapshot) || v.Menu != sumMenu([]byte("set default=0\n")) {
+		t.Fatalf("%+v", v)
+	}
+	if got := mustSC(t, "cat", v.Snapshot); got != "set default=0\n" {
+		t.Fatal(got)
 	}
 }

@@ -150,6 +150,10 @@ func readCandidate(file string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
+	return readCandidateFile(f, file)
+}
+
+func readCandidateFile(f *os.File, file string) ([]byte, error) {
 	fi, err := f.Stat()
 	switch {
 	case err != nil:

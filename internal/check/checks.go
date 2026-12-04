@@ -13,9 +13,10 @@ import (
 
 // Checks runs checkers (plan 5). The zero value plus Home works.
 type Checks struct {
-	Graph *Graph // nil: DefaultGraph()
-	Home  string // $SC_HOME: scratch copies go under Home/tmp
-	Run   Runner
+	GrubRoot *os.Root // installed filesystem when inspecting a mounted system
+	Graph    *Graph   // nil: DefaultGraph()
+	Home     string   // $SC_HOME: scratch copies go under Home/tmp
+	Run      Runner
 
 	exists       func(path string) bool            // nil: the path exists here; tests fake the machine
 	lstat        func(string) (os.FileInfo, error) // nil: os.Lstat; tests fake the machine

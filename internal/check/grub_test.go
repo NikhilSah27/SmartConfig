@@ -319,3 +319,54 @@ func TestShQuoteOpen(t *testing.T) {
 		}
 	}
 }
+
+func TestGrubEmptyMenuWithoutValidator(t *testing.T) {
+	c, _ := fakeMachine(t, nil, "", "", 0)
+	r, err := c.Check(context.Background(), "/boot/grub/grub.cfg", []byte("# generated menu\n \t\n"))
+	if err != nil || brief(r.Findings) != "0 grubcfg-syntax blocker" {
+		t.Fatalf("%s %v", brief(r.Findings), err)
+	}
+}
+
+func TestUbuntuMenuTargets(t *testing.T) {
+	b, err := os.ReadFile("../../eval/guest/boot/grub/grub.cfg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	menu := string(b)
+	uuid, refs := ubuntuMenuRefs(b)
+	if uuid != "fb8b4264-587e-4a60-a103-a1d39552f189" || len(refs) != 2 {
+		t.Fatalf("uuid %q, refs %+v", uuid, refs)
+	}
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for i, want := range []int{2, 1, 0} {
+		f, n := checkMenuRefs(root, ".", refs)
+		if len(f) != want || n != "" {
+			t.Fatalf("%d: %+v %s", i, f, n)
+		}
+		if i < len(refs) {
+			if err := os.WriteFile(filepath.Join(dir, refs[i].path), []byte("content"), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, change := range [][2]string{
+		{"set default=\"0\"", "set default=\"saved\""},
+		{"/vmlinuz-6.8.0-142-generic", "$kernel"},
+		{"initrd\t/initrd", "initrd\t/../../initrd"},
+		{"recordfail\n\tload_video", "if test -f /else; then\n\tload_video"},
+	} {
+		mod := strings.ReplaceAll(menu, change[0], change[1])
+		if mod == menu {
+			t.Fatalf("unused fixture %s", change[0])
+		}
+		if _, refs := ubuntuMenuRefs([]byte(mod)); len(refs) > 0 {
+			t.Errorf("ambiguous %s: %+v", change[0], refs)
+		}
+	}
+}
