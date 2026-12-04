@@ -3227,3 +3227,38 @@ Final build checks passed with `make fmt vet test race lab-test`, including
 all 695 Python lab tests. An earlier race build ran across a source edit and
 failed to resolve an import. The final run used the completed production
 source.
+
+## 2026-12-04 — Show other recent findings for manual investigation
+
+The rescue recipe gave one restore choice. To investigate other possibilities,
+`sc status --suspects` now shows up to four changed paths with the strongest
+finding first. Within a severity it keeps the newest change first. Conditional
+boot findings and ordinary changes of unknown impact have separate headings.
+Each row includes a read-only way to inspect it. An earlier version is labelled
+healthy only if it was recorded at the last healthy boot boundary. The normal
+failed-boot status view includes the shortlist, and the compact rescue screen
+points to the command when several paths are available.
+
+The focused tests initially reproduced the unsupported flag. They now exercise
+ranking, ties, the four-file limit, a checked fstab, non-fstab file loss, an
+unclassified edit, a deleted file with a space in its name, and the console
+row limit. The mounted-system GRUB report points to the installed store when
+listing recent records. It does not rank those offline records.
+
+```sh
+go test -count=1 -run '^Test(Status|Rescue)' ./cmd/sc
+go test -count=1 -run '^Test(OfflineGrub|StatusSuspects|StatusConsole)' ./cmd/sc
+make deb
+```
+
+In a disposable chroot with a simulated emergency boot and a private store,
+the amd64 package built from `5fdcdbf` ranked the fstab blocker above three
+recently emptied service configs. All four displayed diffs and the verbose
+check ran against the intended snapshots, and the damaged file and store row
+count stayed unchanged. No VM reboot was needed for this reporting change.
+See `signoff/manual-suspects/package-test.log` in the evidence workspace.
+
+`make fmt vet test` and the focused race run
+`CGO_ENABLED=1 go test -race -count=1 -run '^Test(Status|Rescue|OfflineGrub)' ./cmd/sc`
+passed. The packaged smoke test used the final build with the healthy ID shown
+once per item.

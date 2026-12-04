@@ -6,6 +6,8 @@ after every step. For the full history, decisions and recovery guide see
 
 ## Now
 
+The local candidate also provides `sc status --suspects` for manual investigation of recent configuration changes.
+
 The local GRUB diagnosis candidate passed an offline recovery drill on Ubuntu
 24.04.5 amd64 UEFI with separate /boot. See the 2026-12-04 GRUB entry in
 [the change and test log](CHANGE_AND_TEST_LOG.md).
