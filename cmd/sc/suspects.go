@@ -55,8 +55,12 @@ func printInspection(out io.Writer, s *store.Store, leads []entry) {
 		if why == "-" {
 			why = "change recorded"
 		}
+		healthy := e.healthyBefore && b != nil && inspectable(s, *b)
+		if healthy {
+			why = strings.TrimSuffix(why, " (healthy ID "+b.ID+")")
+		}
 		fmt.Fprintf(out, "  %s  %s  %s\n", when(time.Unix(r.TS, 0)), show(r.Path), why)
-		if e.healthyBefore && b != nil && inspectable(s, *b) {
+		if healthy {
 			fmt.Fprintf(out, "    Healthy version: %s\n", b.ID)
 		}
 		if r.Kind == store.KindFile && e.sev > 0 && strings.HasPrefix(e.problem, e.sev.String()+" ") {
