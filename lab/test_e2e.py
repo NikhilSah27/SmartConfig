@@ -3190,7 +3190,7 @@ class TestBoot1Faults(FaultCase):
                 ("1.7", "H", "scd not running",
                  {"sc-status": (0, status[:2] + ["scd:           not running"] + status[3:])}),
                 ("1.7", "H", "failed since", {"sc-status": (0, status[:2] + [
-                    "Failed since:  1 boot, last 10-04 12:05: a mount failed"] + status[2:])}),
+                    "Failed since:  1 boot, last 10-04 12:05: local-fs not active"] + status[2:])}),
                 ("1.9", "H", "no baseline in this boot", {"journal-scd": (0, ["watching /etc (227 directories)"])}),
                 ("1.9", "H", "no fstab row", {"sc-log-fstab": (0, ["ID      WHEN              ORIGIN  FILE"])}),
                 ("1.9", "H", "sc cat GOOD is not /etc/fstab", dict(ssh={"sc cat --show-secrets %s" % GOOD: (0, "5" * 64 + "  -\n")})),
@@ -3342,7 +3342,7 @@ class TestBoot2Faults(FaultCase):
         self.assertEqual(r.v["B2_short"], console.short_boot(B2))  # from the report: 3.8.boots holds the file to it
 
     def test_early_bad_verdict_in_emergency_report_matches_guest_ledger(self):
-        line = "Failed since:  1 boot, last 01-01 00:04: a mount failed, emergency mode"
+        line = "Failed since:  1 boot, last 01-01 00:04: local-fs not active, emergency mode"
         text = BOOT_BROKEN.replace("scd:           not running", line + "\nscd:           not running")
         self.assertNotEqual(text, BOOT_BROKEN)
         for report, boots, expected in (
@@ -3718,7 +3718,7 @@ class TestBoot4Faults(FaultCase):
                 ("4.4", "H", "the bad line is still there", dict(fstab=(0, fstab + [e2e.BAD_LINE]))),
                 ("4.4", "H", "the menu flag is still set", dict(grubenv=(0, ["smartconfig_pending=1"]))),
                 ("4.5", "H", "sc status still says failed", {"sc-status": (2, status_lines(B4)[:2] + [
-                    "Failed since:  1 boot, last 10-04 12:05: a mount failed"] + status_lines(B4)[2:])}),
+                    "Failed since:  1 boot, last 10-04 12:05: local-fs not active"] + status_lines(B4)[2:])}),
                 ("4.5", "H", "sc status is of another boot", {"sc-status": (0, status_lines(B1))}),
                 ("4.6", "F", "the newest row is no restore", {"sc-log-fstab": (0, LOG_4[:1] + LOG_4[3:])}),
                 ("4.6", "F", "restored from another snapshot", {"sc-log-fstab": (0, [LOG_4[0], LOG_4[1].replace(

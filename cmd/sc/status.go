@@ -917,7 +917,7 @@ func badWhy(why string) string {
 			out = append(out, "rescue mode")
 		default:
 			if strings.HasPrefix(f, "local-fs=") && f != "local-fs=active" {
-				out = append(out, "a mount failed")
+				out = append(out, "local-fs not active")
 			}
 		}
 	}

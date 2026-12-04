@@ -1,6 +1,6 @@
 This boot:     <B3:8> (rescue), root read-only
 Last healthy:  <YYYY-MM-DD HH:MM>, boot <B1:8>
-Failed since:  <K boots>, last <MM-DD HH:MM>: a mount failed
+Failed since:  <K boots>, last <MM-DD HH:MM>: local-fs not active
 scd:           not running
 
 Changed since the last healthy boot, worst first:

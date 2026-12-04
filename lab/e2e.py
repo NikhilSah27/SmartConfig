@@ -888,7 +888,7 @@ def rescue_report_lines(blk):
 
 # The reason the rescue report gives for the last failed boot, by boot 2's
 # outcome (design 2.4, 3.6).
-RESCUE_REASONS = {"a": "never reached multi-user", "b": "a mount failed, emergency mode", "c": "a mount failed"}
+RESCUE_REASONS = {"a": "never reached multi-user", "b": "local-fs not active, emergency mode", "c": "local-fs not active"}
 
 
 def rescue_golden(lines, outcome, bind, load=console.load_golden):

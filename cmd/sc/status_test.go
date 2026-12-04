@@ -188,7 +188,7 @@ func TestStatusConsole(t *testing.T) {
 	}
 	for _, want := range []string{
 		"This boot:     cccccccc (rescue), root read-only\n",
-		"Failed since:  1 boot, last ", ": a mount failed, emergency mode\n",
+		"Failed since:  1 boot, last ", ": local-fs not active, emergency mode\n",
 		"\nChanged since the last healthy boot, worst first:\n",
 		"blocker fstab-source-missing, line 1  ",
 		"18 files more (sc status lists them all)\n",
@@ -987,8 +987,8 @@ func TestStatusConsoleLab(t *testing.T) {
 	const login = "At a \"login:\" prompt instead of \"#\": log in, then put sudo before each.\n"
 	for _, tc := range []struct{ outcome, golden, head, why, remount string }{
 		{"a", "console-rescue-a.golden", "This boot:     <B3:8> (rescue), root read-only\n", ": never reached multi-user\n", "  mount -o remount,rw /\n"},
-		{"b", "console-rescue-b.golden", "This boot:     <B3:8> (rescue), root read-only\n", ": a mount failed, emergency mode\n", "  mount -o remount,rw /\n"},
-		{"c", "console-rescue-c.golden", "This boot:     <B3:8> (rescue), root read-only\n", ": a mount failed\n", "  mount -o remount,rw /\n"},
+		{"b", "console-rescue-b.golden", "This boot:     <B3:8> (rescue), root read-only\n", ": local-fs not active, emergency mode\n", "  mount -o remount,rw /\n"},
+		{"c", "console-rescue-c.golden", "This boot:     <B3:8> (rescue), root read-only\n", ": local-fs not active\n", "  mount -o remount,rw /\n"},
 		{"emergency", "console-emergency.golden", "This boot:     <B2:8> (emergency), root read-write\n", "", ""},
 	} {
 		out, ids := labConsole(t, tc.outcome)
