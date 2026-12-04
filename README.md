@@ -48,7 +48,7 @@ after a failed boot.
 `.deb`, `smartconfig`, that installs, upgrades, removes and purges
 cleanly on Ubuntu 24.04 and takes over a hand install (see "Install").
 
-**Milestone 6 is under way.** On the installed Ubuntu 24.04 guest, the editor
+**Milestone 6 is complete.** The following results are from its initial baseline. On the installed Ubuntu 24.04 guest, the editor
 refused 32 of 55 eligible edits with a measured adverse effect. All 15 harmless
 catalogue controls and 331 neutral mutants added zero findings. One of 82
 attempted restores required the harness to repair the fixture. The baseline
@@ -79,10 +79,17 @@ make lab-test   # the QEMU rescue lab's own tests (no VM)
 make lab-e2e    # the M4 owner scenario in a QEMU VM, UEFI and BIOS (no sudo; see lab/README.md)
 ```
 
-## Install (M5)
+## Install on Ubuntu 24.04 amd64
 
-One package, `smartconfig`, for Ubuntu 24.04 on amd64: `sc` in
-`/usr/sbin`, scd, the boot units, the rescue entry and its report.
+Download the Debian package and checksum from the [GitHub recovery release](https://github.com/NikhilSah27/SmartConfig/releases/tag/recovery-2026.12.04). In the download directory, run:
+
+```sh
+sha256sum -c SHA256SUMS && sudo apt install ./smartconfig_0.6.99+git15.20261204011610.4c7c18d_amd64.deb
+sc version
+```
+
+The package includes the CLI, watcher, boot units and GRUB rescue entry.
+To build the package from a source checkout:
 
 ```sh
 make deb                    # dpkg-deb only; it prints the file: dist/smartconfig_<version>_amd64.deb

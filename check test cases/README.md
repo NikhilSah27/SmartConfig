@@ -13,7 +13,7 @@ Can you recover a VM after a bad edit to `/etc/fstab`? These three drills use on
 
 ## Prepare a known-good starting point
 
-1. Install the tested M6 package **inside the VM**. `dpkg --print-architecture` should print `amd64`. Reboot the VM normally once after installation, then check that `systemctl is-active scd` prints `active` and `sudo sc status` shows a last healthy boot. [Download the M6 installer](https://github.com/NikhilSah27/SmartConfig/releases/download/m6/smartconfig_0.5.99%2Bgit150.20261203180719.c2a1f81_amd64.deb) · [Installation instructions](https://github.com/NikhilSah27/SmartConfig/releases/tag/m6)
+1. Install the recovery update **inside the VM**. `dpkg --print-architecture` should print `amd64`. Reboot the VM normally once after installation, then check that `systemctl is-active scd` prints `active` and `sudo sc status` shows a last healthy boot. [Download the recovery installer](https://github.com/NikhilSah27/SmartConfig/releases/download/recovery-2026.12.04/smartconfig_0.6.99%2Bgit15.20261204011610.4c7c18d_amd64.deb) · [Installation instructions](https://github.com/NikhilSah27/SmartConfig/releases/tag/recovery-2026.12.04)
 2. With the VM healthy, create the two disposable paths and save the working fstab.
 
    ```sh
@@ -91,6 +91,8 @@ systemctl reboot
 
 Choose the normal **Ubuntu** entry. Confirm that `systemctl --failed` shows no new failed units and `sudo sc status` records a healthy boot. If the checksum differs or the rescue entry is unreachable, record where the drill stopped and revert the hypervisor snapshot.
 
+After a successful repair with the recovery update, run `sudo sc report --path /etc/fstab` and select the latest restore. Its diff should show that the drill line was removed.
+
 ## Record your result
 
 | Drill | What did `sc check` say? | What happened at normal boot? | Did rescue name the file and a good version? | Checksum OK? | Healthy boot after repair? |
@@ -99,7 +101,7 @@ Choose the normal **Ubuntu** entry. Confirm that `systemctl --failed` shows no n
 | 2 · Wrong object type | | | | | |
 | 3 · Manual mount | | | N/A | N/A | N/A |
 
-## Observed results with the GitHub installer
+## Historical results with the original M6 installer
 
 On 3 December 2026 we downloaded the M6 release asset and these drill inputs from GitHub. Each completed case used a fresh Ubuntu 24.04.5 amd64 VM with UEFI, verified the installed binary, and established a healthy boot before the edit. The watcher recorded all three edits. [Tested guide revision](https://github.com/NikhilSah27/SmartConfig/blob/06bbfe9d99704b88d050366398989f4b8770e45c/check%20test%20cases/README.md)
 

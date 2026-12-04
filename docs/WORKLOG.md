@@ -6,15 +6,9 @@ after every step. For the full history, decisions and recovery guide see
 
 ## Now
 
-The local amd64 candidate includes `sc report`. It opens with completed
-restores in newest-first order. Choose a number in the terminal or expand
-an entry in the offline HTML export to review the changes.
-
-The local candidate also provides `sc status --suspects` for manual investigation of recent configuration changes.
-
-The local GRUB diagnosis candidate passed an offline recovery drill on Ubuntu
-24.04.5 amd64 UEFI with separate /boot. See the 2026-12-04 GRUB entry in
-[the change and test log](CHANGE_AND_TEST_LOG.md).
+The amd64 recovery update is published. It includes the GRUB diagnostic,
+the recent-file shortlist and newest-first restore history in both the CLI and
+an offline HTML report. [Debian package and installation instructions](https://github.com/NikhilSah27/SmartConfig/releases/tag/recovery-2026.12.04)
 
 **Where things stand (2026-12-03):**
 - **M1 to M5 are done and tagged.** M5's tag `m5` is on `8f91158`.
